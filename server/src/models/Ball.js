@@ -1,0 +1,62 @@
+import mongoose from 'mongoose';
+
+const ballSchema = new mongoose.Schema(
+  {
+    matchId: {
+      type: String,
+      required: true,
+      trim: true,
+    },
+    seq: {
+      type: Number,
+      required: true,
+    },
+    innings: {
+      type: Number,
+      required: true,
+    },
+    over: {
+      type: Number,
+      required: true,
+    },
+    ballInOver: {
+      type: Number,
+      required: true,
+    },
+    outcome: {
+      type: String,
+      required: true,
+    },
+    runs: {
+      type: Number,
+      required: true,
+    },
+    extras: {
+      type: Number,
+      default: 0,
+    },
+    isWicket: {
+      type: Boolean,
+      default: false,
+    },
+    batter: {
+      type: String,
+      required: true,
+      trim: true,
+    },
+    bowler: {
+      type: String,
+      required: true,
+      trim: true,
+    },
+    commentary: {
+      type: String,
+      default: '',
+    },
+  },
+  { timestamps: true }
+);
+
+ballSchema.index({ matchId: 1, seq: 1 }, { unique: true });
+
+export const Ball = mongoose.model('Ball', ballSchema);
