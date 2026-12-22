@@ -1,16 +1,18 @@
 import { Match } from '../models/Match.js';
 import { Ball } from '../models/Ball.js';
+import { NewsArticle } from '../models/NewsArticle.js';
 import { matchEvents } from './matchEvents.js';
 import { evaluatePredictionsForBall } from './predictionEvaluator.js';
 import { generateCommentary } from './llmService.js';
+import { FORMAT_RULES } from './formatRules.js';
 
 const MATCH_ID = 'demo';
 const RAW_INTERVAL = Number(process.env.BALL_INTERVAL_MS);
 const INTERVAL_MS =
   Number.isFinite(RAW_INTERVAL) && RAW_INTERVAL > 0 ? Math.min(RAW_INTERVAL, 3000) : 3000;
-const OVERS_PER_INNINGS = 5;
 const MAX_WICKETS = 10;
 const MAX_STORED_BALLS = 300;
+const COMPLETED_PAUSE_TICKS = 2;
 
 const SQUADS = {
   IND: {
@@ -22,18 +24,6 @@ const SQUADS = {
     bowlers: ['P. Cummins', 'M. Starc', 'J. Hazlewood', 'A. Zampa'],
   },
 };
-
-const OUTCOMES = [
-  { outcome: '0', weight: 30, runs: 0, extras: 0, isWicket: false, isLegal: true },
-  { outcome: '1', weight: 30, runs: 1, extras: 0, isWicket: false, isLegal: true },
-  { outcome: '2', weight: 12, runs: 2, extras: 0, isWicket: false, isLegal: true },
-  { outcome: '3', weight: 2, runs: 3, extras: 0, isWicket: false, isLegal: true },
-  { outcome: '4', weight: 12, runs: 4, extras: 0, isWicket: false, isLegal: true },
-  { outcome: '6', weight: 6, runs: 6, extras: 0, isWicket: false, isLegal: true },
-  { outcome: 'W', weight: 4, runs: 0, extras: 0, isWicket: true, isLegal: true },
-  { outcome: 'WD', weight: 3, runs: 1, extras: 1, isWicket: false, isLegal: false },
-  { outcome: 'NB', weight: 1, runs: 1, extras: 1, isWicket: false, isLegal: false },
-];
 
 const COMMENTARY = {
   '0': [
@@ -70,17 +60,18 @@ const COMMENTARY = {
 
 let intervalId = null;
 let isTicking = false;
+let completedTicksElapsed = 0;
 
-function pickWeightedOutcome() {
-  const totalWeight = OUTCOMES.reduce((sum, item) => sum + item.weight, 0);
+function pickWeightedOutcome(weights) {
+  const totalWeight = weights.reduce((sum, item) => sum + item.weight, 0);
   let roll = Math.random() * totalWeight;
-  for (const item of OUTCOMES) {
+  for (const item of weights) {
     roll -= item.weight;
     if (roll <= 0) {
       return item;
     }
   }
-  return OUTCOMES[0];
+  return weights[0];
 }
 
 function pickRandom(items) {
@@ -102,8 +93,139 @@ function getPlayersForInnings(match, nextSeq) {
   };
 }
 
-function isInningsOver(score) {
-  return score.overs >= OVERS_PER_INNINGS || score.wickets >= MAX_WICKETS;
+function getRulesForMatch(match) {
+  return FORMAT_RULES[match.format] || FORMAT_RULES.T20;
+}
+
+function getTestSession(overs) {
+  const dayOver = overs % 90;
+  if (dayOver < 30) {
+    return 'Morning';
+  }
+  if (dayOver < 60) {
+    return 'Afternoon';
+  }
+  return 'Evening';
+}
+
+function isInningsComplete(match, rules) {
+  return match.score.wickets >= MAX_WICKETS || match.score.overs >= rules.oversPerInnings;
+}
+
+function recordCurrentInnings(match, declared = false) {
+  const entry = {
+    innings: match.innings,
+    team: match.battingTeam,
+    runs: match.score.runs,
+    wickets: match.score.wickets,
+    overs: match.score.overs,
+    balls: match.score.balls,
+    declared,
+  };
+  const filtered = (match.inningsScores || []).filter((s) => s.innings !== match.innings);
+  match.inningsScores = [...filtered, entry].sort((a, b) => a.innings - b.innings);
+}
+
+function getTeamTotalFromInnings(inningsScores, team) {
+  return inningsScores
+    .filter((entry) => entry.team === team)
+    .reduce((sum, entry) => sum + (entry.runs || 0), 0);
+}
+
+function getBowlingTeam(match) {
+  return match.battingTeam === match.teams.home ? match.teams.away : match.teams.home;
+}
+
+function resetMatchFields(match, rules) {
+  match.format = rules.format;
+  match.oversLimit = rules.oversLimit;
+  match.totalInnings = rules.totalInnings;
+  match.innings = 1;
+  match.status = 'live';
+  match.battingTeam = match.teams.home;
+  match.score = { runs: 0, wickets: 0, overs: 0, balls: 0 };
+  match.target = null;
+  match.resultSummary = '';
+  match.inningsScores = [];
+  match.lastSixBalls = [];
+  match.currentDay = 1;
+  match.currentSession = rules.format === 'TEST' ? 'Morning' : '';
+}
+
+function finalizeOrAdvanceAfterBall(match, rules) {
+  const isFinalInnings = match.innings === rules.totalInnings;
+
+  if (isFinalInnings && match.target !== null && match.score.runs >= match.target) {
+    recordCurrentInnings(match, false);
+    const wicketsRemaining = Math.max(1, MAX_WICKETS - match.score.wickets);
+    match.status = 'completed';
+    match.resultSummary = `${match.battingTeam} won by ${wicketsRemaining} wicket${
+      wicketsRemaining === 1 ? '' : 's'
+    }`;
+    return;
+  }
+
+  if (rules.format === 'TEST' && match.currentDay > rules.maxDays) {
+    recordCurrentInnings(match, false);
+    match.status = 'completed';
+    match.resultSummary = 'Match Drawn';
+    return;
+  }
+
+  if (!isInningsComplete(match, rules)) {
+    return;
+  }
+
+  const wasDeclared =
+    rules.format === 'TEST' &&
+    match.score.overs >= rules.oversPerInnings &&
+    match.score.wickets < MAX_WICKETS;
+  recordCurrentInnings(match, wasDeclared);
+
+  if (!isFinalInnings) {
+    const nextInnings = match.innings + 1;
+    const nextBattingTeam =
+      nextInnings % 2 === 1 ? match.teams.home : match.teams.away;
+
+    if (rules.format === 'TEST' && nextInnings === 4) {
+      const homeTotal = getTeamTotalFromInnings(match.inningsScores, match.teams.home);
+      const awayTotal = getTeamTotalFromInnings(match.inningsScores, match.teams.away);
+      if (awayTotal > homeTotal) {
+        const margin = awayTotal - homeTotal;
+        match.status = 'completed';
+        match.resultSummary = `${match.teams.away} won by an innings and ${margin} run${
+          margin === 1 ? '' : 's'
+        }`;
+        return;
+      }
+      match.target = homeTotal - awayTotal + 1;
+    } else if (rules.format !== 'TEST' && nextInnings === 2) {
+      match.target = match.score.runs + 1;
+    }
+
+    match.innings = nextInnings;
+    match.battingTeam = nextBattingTeam;
+    match.score = { runs: 0, wickets: 0, overs: 0, balls: 0 };
+    match.lastSixBalls = [];
+    if (rules.format === 'TEST') {
+      match.currentDay = Math.min(rules.maxDays, match.currentDay + 1);
+      match.currentSession = 'Morning';
+    }
+    return;
+  }
+
+  match.status = 'completed';
+  if (match.target !== null) {
+    if (match.score.runs === match.target - 1) {
+      match.resultSummary = 'Match Tied';
+    } else {
+      const margin = match.target - 1 - match.score.runs;
+      const defendingTeam = getBowlingTeam(match);
+      match.resultSummary = `${defendingTeam} won by ${margin} run${margin === 1 ? '' : 's'}`;
+    }
+  } else {
+    match.resultSummary = 'Match Drawn';
+  }
 }
 
 function isKeyMoment(ball) {
@@ -113,6 +235,37 @@ function isKeyMoment(ball) {
     ball.outcome === 'W' ||
     ball.ballInOver === 6
   );
+}
+
+async function publishMatchReportArticle(match) {
+  try {
+    const scoresText = (match.inningsScores || [])
+      .map((inn) => `${inn.team} ${inn.runs}/${inn.wickets} (${inn.overs}.${inn.balls} ov)`)
+      .join(' | ');
+    const articleId = `demo-report-${match.lastSeq}`;
+
+    await NewsArticle.findOneAndUpdate(
+      { articleId },
+      {
+        $setOnInsert: {
+          articleId,
+          title: `${match.title} (${match.format}): ${match.resultSummary}`,
+          summary: scoresText
+            ? `${match.resultSummary}. Innings totals: ${scoresText}.`
+            : match.resultSummary,
+          content: `Full-time in the ${match.format} showcase at ${match.venue || 'Chennai'}.\n\nResult: ${match.resultSummary}.\n\nScorecard summary: ${scoresText || `${match.battingTeam} ${match.score.runs}/${match.score.wickets}`}.`,
+          category: 'Match Report',
+          topicTag: `${match.format} MATCH REPORT`,
+          relatedMatchId: match.matchId,
+          publishedAt: new Date(),
+          isFeatured: false,
+        },
+      },
+      { upsert: true }
+    );
+  } catch (err) {
+    console.error('[DEMO] Dynamic match report error:', err.message);
+  }
 }
 
 async function enrichBallCommentary({ match, ball }) {
@@ -147,12 +300,16 @@ async function tick() {
       return;
     }
 
+    const rules = getRulesForMatch(match);
+
     if (match.status === 'completed') {
-      match.innings = 1;
-      match.status = 'live';
-      match.battingTeam = match.teams.home;
-      match.score = { runs: 0, wickets: 0, overs: 0, balls: 0 };
-      match.lastSixBalls = [];
+      completedTicksElapsed += 1;
+      if (completedTicksElapsed <= COMPLETED_PAUSE_TICKS) {
+        return;
+      }
+
+      completedTicksElapsed = 0;
+      resetMatchFields(match, rules);
       await match.save();
 
       if (match.lastSeq > MAX_STORED_BALLS) {
@@ -163,25 +320,13 @@ async function tick() {
       }
 
       matchEvents.emit('match_reset', { match: match.toObject() });
-      console.log(`[DEMO] Match reset for new cycle (lastSeq=${match.lastSeq})`);
+      console.log(`[DEMO] Match reset (${match.format}, lastSeq=${match.lastSeq})`);
       return;
     }
 
-    if (match.innings === 1 && isInningsOver(match.score)) {
-      match.innings = 2;
-      match.battingTeam = match.teams.away;
-      match.score = { runs: 0, wickets: 0, overs: 0, balls: 0 };
-      match.lastSixBalls = [];
-    } else if (match.innings === 2 && isInningsOver(match.score)) {
-      match.status = 'completed';
-      await match.save();
-      console.log(
-        `[DEMO] Match completed | ${match.battingTeam} ${match.score.runs}/${match.score.wickets} (${match.score.overs}.${match.score.balls})`
-      );
-      return;
-    }
+    completedTicksElapsed = 0;
 
-    const delivery = pickWeightedOutcome();
+    const delivery = pickWeightedOutcome(rules.weights);
     const nextSeq = match.lastSeq + 1;
     const over = match.score.overs;
     const ballInOver = delivery.isLegal ? match.score.balls + 1 : match.score.balls;
@@ -198,15 +343,35 @@ async function tick() {
       }
     }
 
+    if (rules.format === 'TEST') {
+      match.currentSession = getTestSession(match.score.overs);
+      if (
+        delivery.isLegal &&
+        match.score.balls === 0 &&
+        match.score.overs > 0 &&
+        match.score.overs % 90 === 0
+      ) {
+        match.currentDay += 1;
+      }
+    }
+
     match.lastSeq = nextSeq;
     match.lastSixBalls = [...match.lastSixBalls, delivery.outcome].slice(-6);
 
-    if (match.innings === 2 && isInningsOver(match.score)) {
-      match.status = 'completed';
-    }
+    finalizeOrAdvanceAfterBall(match, rules);
 
     const { batter, bowler } = getPlayersForInnings(match, nextSeq);
     const commentary = pickRandom(COMMENTARY[delivery.outcome] || COMMENTARY['0']);
+    const highlightTag =
+      delivery.outcome === '4'
+        ? 'four'
+        : delivery.outcome === '6'
+        ? 'six'
+        : delivery.outcome === 'W'
+        ? 'wicket'
+        : delivery.outcome === 'WD' || delivery.outcome === 'NB'
+        ? 'other'
+        : 'none';
 
     const ball = await Ball.create({
       matchId: MATCH_ID,
@@ -221,12 +386,17 @@ async function tick() {
       batter,
       bowler,
       commentary,
+      highlightTag,
     });
 
     await match.save();
 
     const matchObj = match.toObject();
     const ballObj = ball.toObject();
+
+    if (matchObj.status === 'completed' && matchObj.resultSummary) {
+      publishMatchReportArticle(matchObj);
+    }
 
     matchEvents.emit('ball', {
       match: matchObj,
@@ -244,13 +414,34 @@ async function tick() {
     }
 
     console.log(
-      `[DEMO] seq=${nextSeq} ${over}.${ballInOver} ${delivery.outcome} | ${match.battingTeam} ${match.score.runs}/${match.score.wickets} (${match.score.overs}.${match.score.balls})`
+      `[DEMO:${match.format}] seq=${nextSeq} ${over}.${ballInOver} ${delivery.outcome} | ${match.battingTeam} ${match.score.runs}/${match.score.wickets} (${match.score.overs}.${match.score.balls})`
     );
   } catch (err) {
     console.error('[DEMO] Ball simulator error:', err.message);
   } finally {
     isTicking = false;
   }
+}
+
+export async function switchDemoFormat(format) {
+  const rules = FORMAT_RULES[format];
+  if (!rules) {
+    throw new Error('Invalid format');
+  }
+
+  const match = await Match.findOne({ matchId: MATCH_ID });
+  if (!match) {
+    throw new Error('Demo match not found');
+  }
+
+  completedTicksElapsed = 0;
+  resetMatchFields(match, rules);
+  await match.save();
+
+  const matchObj = match.toObject();
+  matchEvents.emit('match_reset', { match: matchObj });
+  console.log(`[DEMO] Switched format to ${rules.format} (lastSeq=${match.lastSeq})`);
+  return matchObj;
 }
 
 export function startBallSimulator() {

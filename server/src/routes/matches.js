@@ -1,18 +1,65 @@
 import { Router } from 'express';
 import { Match } from '../models/Match.js';
 import { Ball } from '../models/Ball.js';
+import { VALID_FORMATS } from '../services/formatRules.js';
+import { switchDemoFormat } from '../services/ballSimulator.js';
+import {
+  buildLiveScorecard,
+  buildOversSummary,
+  buildMatchGraphs,
+  buildHighlightsForInnings,
+  buildFullCommentary,
+} from '../services/matchDetailService.js';
 
 const router = Router();
+const VALID_STATUSES = new Set(['upcoming', 'live', 'innings_break', 'completed']);
 
-router.get('/', async (_req, res) => {
+router.get('/', async (req, res) => {
   try {
-    const matches = await Match.find({})
-      .select('-__v')
-      .sort({ createdAt: -1 })
-      .lean();
+    const filter = {};
+    const { status, format } = req.query;
+
+    if (status !== undefined) {
+      if (!VALID_STATUSES.has(status)) {
+        return res.status(400).json({ error: 'Invalid status filter' });
+      }
+      filter.status = status;
+    }
+
+    if (format !== undefined) {
+      const upperFormat = String(format).toUpperCase();
+      if (!VALID_FORMATS.includes(upperFormat)) {
+        return res.status(400).json({ error: 'Invalid format filter' });
+      }
+      filter.format = upperFormat;
+    }
+
+    let sort = { startTime: -1, createdAt: -1 };
+    if (filter.status === 'upcoming') {
+      sort = { startTime: 1 };
+    } else if (filter.status === 'completed') {
+      sort = { startTime: -1 };
+    }
+
+    const matches = await Match.find(filter).select('-__v').sort(sort).lean();
     return res.status(200).json(matches);
   } catch (_err) {
     return res.status(500).json({ error: 'Failed to fetch matches' });
+  }
+});
+
+router.post('/demo/format', async (req, res) => {
+  try {
+    const rawFormat = req.body?.format;
+    const format = typeof rawFormat === 'string' ? rawFormat.trim().toUpperCase() : '';
+    if (!VALID_FORMATS.includes(format)) {
+      return res.status(400).json({ error: 'format must be one of: T20, ODI, TEST' });
+    }
+
+    const match = await switchDemoFormat(format);
+    return res.status(200).json(match);
+  } catch (_err) {
+    return res.status(500).json({ error: 'Failed to switch demo format' });
   }
 });
 
@@ -73,6 +120,101 @@ router.get('/:matchId/balls', async (req, res) => {
     });
   } catch (_err) {
     return res.status(500).json({ error: 'Failed to fetch match balls' });
+  }
+});
+
+router.get('/:matchId/scorecard', async (req, res) => {
+  try {
+    const match = await Match.findOne({ matchId: req.params.matchId }).select('-__v').lean();
+    if (!match) {
+      return res.status(404).json({ error: 'Match not found' });
+    }
+    const innings = await buildLiveScorecard(match);
+    return res.status(200).json({
+      matchId: match.matchId,
+      resultSummary: match.resultSummary || '',
+      innings,
+      scorecard: innings,
+    });
+  } catch (_err) {
+    return res.status(500).json({ error: 'Failed to load scorecard' });
+  }
+});
+
+router.get('/:matchId/squads', async (req, res) => {
+  try {
+    const match = await Match.findOne({ matchId: req.params.matchId })
+      .select('matchId teams squads')
+      .lean();
+    if (!match) {
+      return res.status(404).json({ error: 'Match not found' });
+    }
+    return res.status(200).json({
+      matchId: match.matchId,
+      teams: match.teams,
+      squads: match.squads || { home: [], away: [] },
+    });
+  } catch (_err) {
+    return res.status(500).json({ error: 'Failed to load squads' });
+  }
+});
+
+router.get('/:matchId/overs', async (req, res) => {
+  try {
+    const match = await Match.findOne({ matchId: req.params.matchId }).select('-__v').lean();
+    if (!match) {
+      return res.status(404).json({ error: 'Match not found' });
+    }
+    const innings = Number(req.query.innings) || match.innings || 1;
+    const overs = await buildOversSummary(match, innings);
+    return res.status(200).json({ matchId: match.matchId, innings, overs });
+  } catch (_err) {
+    return res.status(500).json({ error: 'Failed to load overs summary' });
+  }
+});
+
+router.get('/:matchId/graphs', async (req, res) => {
+  try {
+    const match = await Match.findOne({ matchId: req.params.matchId }).select('-__v').lean();
+    if (!match) {
+      return res.status(404).json({ error: 'Match not found' });
+    }
+    const innings = Number(req.query.innings) || match.innings || 1;
+    const bowler = typeof req.query.bowler === 'string' ? req.query.bowler : 'All';
+    const batter = typeof req.query.batter === 'string' ? req.query.batter : 'All';
+    const graphs = await buildMatchGraphs(match, { innings, bowler, batter });
+    return res.status(200).json({ matchId: match.matchId, innings, ...graphs });
+  } catch (_err) {
+    return res.status(500).json({ error: 'Failed to load match graphs' });
+  }
+});
+
+router.get('/:matchId/highlights', async (req, res) => {
+  try {
+    const match = await Match.findOne({ matchId: req.params.matchId }).select('-__v').lean();
+    if (!match) {
+      return res.status(404).json({ error: 'Match not found' });
+    }
+    const innings = Number(req.query.innings) || match.innings || 1;
+    const filter = typeof req.query.filter === 'string' ? req.query.filter : 'All';
+    const highlights = await buildHighlightsForInnings(match, { innings, filter });
+    return res.status(200).json({ matchId: match.matchId, innings, filter, highlights });
+  } catch (_err) {
+    return res.status(500).json({ error: 'Failed to load match highlights' });
+  }
+});
+
+router.get('/:matchId/commentary', async (req, res) => {
+  try {
+    const match = await Match.findOne({ matchId: req.params.matchId }).select('-__v').lean();
+    if (!match) {
+      return res.status(404).json({ error: 'Match not found' });
+    }
+    const innings = Number(req.query.innings) || match.innings || 1;
+    const payload = await buildFullCommentary(match, { innings });
+    return res.status(200).json({ matchId: match.matchId, innings, ...payload });
+  } catch (_err) {
+    return res.status(500).json({ error: 'Failed to load full commentary' });
   }
 });
 

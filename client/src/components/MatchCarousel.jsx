@@ -1,0 +1,156 @@
+import { getFormatBadgeClass, getTeamBadgeColor } from '../config.js';
+
+function getCardFooterLabel(match) {
+  if (match.status === 'live') return 'LIVE CENTRE';
+  if (match.status === 'upcoming') return 'SCHEDULE';
+  return 'POINTS TABLE';
+}
+
+function getTeamLineScore(match, teamCode) {
+  const fromHistory = (match.inningsScores || []).filter((inn) => inn.team === teamCode);
+  if (match.status === 'live' && match.battingTeam === teamCode) {
+    const liveStr = `${match.score?.runs ?? 0}/${match.score?.wickets ?? 0} (${
+      match.score?.overs ?? 0
+    }.${match.score?.balls ?? 0})`;
+    if (fromHistory.length > 0 && fromHistory.every((i) => i.innings !== match.innings)) {
+      return `${fromHistory.map((i) => `${i.runs}/${i.wickets}`).join(' & ')} & ${liveStr}`;
+    }
+    return liveStr;
+  }
+  if (fromHistory.length > 0) {
+    return fromHistory
+      .map((i) => `${i.runs}/${i.wickets} (${i.overs}.${i.balls})`)
+      .join(' & ');
+  }
+  return match.status === 'upcoming' ? 'Yet to bat' : '—';
+}
+
+function getCardStatusText(match) {
+  if (match.status === 'live') {
+    if (match.target) {
+      const need = Math.max(0, match.target - (match.score?.runs ?? 0));
+      return `${match.battingTeam} need ${need} runs`;
+    }
+    return match.format === 'TEST'
+      ? `Live · Day ${match.currentDay || 1}`
+      : `Live · Innings ${match.innings || 1}`;
+  }
+  if (match.status === 'completed') {
+    return match.resultSummary || 'Completed';
+  }
+  const start = new Date(match.startTime);
+  const label = Number.isNaN(start.getTime())
+    ? 'Scheduled'
+    : new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(
+        start
+      );
+  return `Starts ${label}`;
+}
+
+export function MatchCarousel({ matches, liveMatch, onSelectMatch, onFooterAction }) {
+  const merged = (matches || []).map((m) =>
+    m.matchId === 'demo' && liveMatch ? liveMatch : m
+  );
+
+  if (merged.length === 0) {
+    return null;
+  }
+
+  return (
+    <section aria-label="Featured Matches" className="max-w-7xl mx-auto px-3 sm:px-4 pt-3">
+      <div className="flex gap-3 overflow-x-auto no-scrollbar pb-1 snap-x">
+        {merged.map((match) => {
+          const isLive = match.status === 'live';
+          const homeCode = match.teams?.home || 'HOME';
+          const awayCode = match.teams?.away || 'AWAY';
+          const footerLabel = getCardFooterLabel(match);
+
+          return (
+            <article
+              key={match.matchId}
+              className="w-[272px] sm:w-[296px] shrink-0 snap-start rounded-lg bg-white border border-gray-200 shadow-sm overflow-hidden flex flex-col justify-between"
+            >
+              <button
+                type="button"
+                onClick={() => onSelectMatch(match)}
+                className="p-3 text-left hover:bg-gray-50/70 transition flex-1"
+              >
+                <div className="flex items-center justify-between gap-2 mb-2">
+                  <span className="text-[11px] text-gray-500 font-medium truncate">
+                    {match.title}
+                  </span>
+                  <span
+                    className={`px-1.5 py-0.5 rounded text-[10px] font-bold border shrink-0 ${
+                      isLive
+                        ? 'bg-red-50 text-red-600 border-red-200'
+                        : getFormatBadgeClass(match.format)
+                    }`}
+                  >
+                    {isLive ? `LIVE · ${match.format || 'T20'}` : match.format || 'T20'}
+                  </span>
+                </div>
+
+                <div className="space-y-1.5">
+                  {[homeCode, awayCode].map((code) => (
+                    <div key={code} className="flex items-center justify-between gap-2 text-xs">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <span
+                          className={`inline-flex h-5 w-8 items-center justify-center rounded text-[10px] font-extrabold shrink-0 ${getTeamBadgeColor(
+                            code
+                          )}`}
+                        >
+                          {code}
+                        </span>
+                        <span
+                          className={`font-bold truncate ${
+                            match.battingTeam === code && isLive
+                              ? 'text-gray-900'
+                              : 'text-gray-700'
+                          }`}
+                        >
+                          {code}
+                        </span>
+                      </div>
+                      <span className="font-mono text-[11px] font-semibold text-gray-800 tabular-nums shrink-0">
+                        {getTeamLineScore(match, code)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+
+                <p
+                  className={`mt-2.5 text-[11px] font-semibold truncate ${
+                    isLive
+                      ? 'text-[#009270]'
+                      : match.status === 'completed'
+                      ? 'text-sky-700'
+                      : 'text-amber-700'
+                  }`}
+                >
+                  {getCardStatusText(match)}
+                </p>
+              </button>
+
+              <div className="bg-gray-50 border-t border-gray-100 px-3 py-1.5 flex items-center justify-between text-[10px] font-bold text-gray-500">
+                <button
+                  type="button"
+                  onClick={() => onSelectMatch(match)}
+                  className="hover:text-[#009270] transition"
+                >
+                  {footerLabel}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onFooterAction(match)}
+                  className="hover:text-[#009270] transition"
+                >
+                  {match.status === 'upcoming' ? 'REMINDERS' : 'FORECAST'}
+                </button>
+              </div>
+            </article>
+          );
+        })}
+      </div>
+    </section>
+  );
+}

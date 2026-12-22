@@ -1,0 +1,58 @@
+export const FORMAT_RULES = {
+  T20: {
+    format: 'T20',
+    oversPerInnings: 20,
+    oversLimit: 20,
+    totalInnings: 2,
+    maxDays: 1,
+    weights: [
+      { outcome: '0', weight: 26, runs: 0, extras: 0, isWicket: false, isLegal: true },
+      { outcome: '1', weight: 30, runs: 1, extras: 0, isWicket: false, isLegal: true },
+      { outcome: '2', weight: 12, runs: 2, extras: 0, isWicket: false, isLegal: true },
+      { outcome: '3', weight: 2, runs: 3, extras: 0, isWicket: false, isLegal: true },
+      { outcome: '4', weight: 14, runs: 4, extras: 0, isWicket: false, isLegal: true },
+      { outcome: '6', weight: 8, runs: 6, extras: 0, isWicket: false, isLegal: true },
+      { outcome: 'W', weight: 4, runs: 0, extras: 0, isWicket: true, isLegal: true },
+      { outcome: 'WD', weight: 3, runs: 1, extras: 1, isWicket: false, isLegal: false },
+      { outcome: 'NB', weight: 1, runs: 1, extras: 1, isWicket: false, isLegal: false },
+    ],
+  },
+  ODI: {
+    format: 'ODI',
+    oversPerInnings: 50,
+    oversLimit: 50,
+    totalInnings: 2,
+    maxDays: 1,
+    weights: [
+      { outcome: '0', weight: 36, runs: 0, extras: 0, isWicket: false, isLegal: true },
+      { outcome: '1', weight: 32, runs: 1, extras: 0, isWicket: false, isLegal: true },
+      { outcome: '2', weight: 11, runs: 2, extras: 0, isWicket: false, isLegal: true },
+      { outcome: '3', weight: 2, runs: 3, extras: 0, isWicket: false, isLegal: true },
+      { outcome: '4', weight: 10, runs: 4, extras: 0, isWicket: false, isLegal: true },
+      { outcome: '6', weight: 3, runs: 6, extras: 0, isWicket: false, isLegal: true },
+      { outcome: 'W', weight: 3, runs: 0, extras: 0, isWicket: true, isLegal: true },
+      { outcome: 'WD', weight: 2, runs: 1, extras: 1, isWicket: false, isLegal: false },
+      { outcome: 'NB', weight: 1, runs: 1, extras: 1, isWicket: false, isLegal: false },
+    ],
+  },
+  TEST: {
+    format: 'TEST',
+    oversPerInnings: 90,
+    oversLimit: null,
+    totalInnings: 4,
+    maxDays: 5,
+    weights: [
+      { outcome: '0', weight: 56, runs: 0, extras: 0, isWicket: false, isLegal: true },
+      { outcome: '1', weight: 22, runs: 1, extras: 0, isWicket: false, isLegal: true },
+      { outcome: '2', weight: 7, runs: 2, extras: 0, isWicket: false, isLegal: true },
+      { outcome: '3', weight: 2, runs: 3, extras: 0, isWicket: false, isLegal: true },
+      { outcome: '4', weight: 7, runs: 4, extras: 0, isWicket: false, isLegal: true },
+      { outcome: '6', weight: 1, runs: 6, extras: 0, isWicket: false, isLegal: true },
+      { outcome: 'W', weight: 3, runs: 0, extras: 0, isWicket: true, isLegal: true },
+      { outcome: 'WD', weight: 1, runs: 1, extras: 1, isWicket: false, isLegal: false },
+      { outcome: 'NB', weight: 1, runs: 1, extras: 1, isWicket: false, isLegal: false },
+    ],
+  },
+};
+
+export const VALID_FORMATS = Object.keys(FORMAT_RULES);

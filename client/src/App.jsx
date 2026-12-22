@@ -1,75 +1,517 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import { API_URL, MATCH_ID } from './config.js';
+import { useMatchSocket } from './hooks/useMatchSocket.js';
+import { useMatchReminders } from './hooks/useMatchReminders.js';
+import { useNavHistory } from './hooks/useNavHistory.js';
+import { Navbar } from './components/Navbar.jsx';
+import { MatchCarousel } from './components/MatchCarousel.jsx';
+import { HomeDashboard } from './components/HomeDashboard.jsx';
+import { MatchDetailPage } from './components/match/MatchDetailPage.jsx';
+import { UpcomingMatches } from './components/UpcomingMatches.jsx';
+import { CompletedMatches } from './components/CompletedMatches.jsx';
+import { NewsView } from './components/NewsView.jsx';
+import { SeriesView } from './components/SeriesView.jsx';
+import { TeamsView } from './components/TeamsView.jsx';
+import { VideosView } from './components/VideosView.jsx';
+import { RankingsView } from './components/RankingsView.jsx';
+import { PlayerActionMenu } from './components/player/PlayerActionMenu.jsx';
+import { PlayerMatchPerformanceModal } from './components/player/PlayerMatchPerformanceModal.jsx';
+import { PlayerProfilePage } from './components/player/PlayerProfilePage.jsx';
+import { ArticleModal } from './components/ArticleModal.jsx';
+import { VideoModal } from './components/VideoModal.jsx';
+import { AuthModal } from './components/AuthModal.jsx';
 
-const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000';
+const FORMAT_FILTER_OPTIONS = ['ALL', 'T20', 'ODI', 'TEST'];
 
 export default function App() {
-  const [health, setHealth] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
+  const {
+    current: navState,
+    navigate,
+    goBack,
+    goForward,
+    canGoBack,
+    canGoForward,
+  } = useNavHistory({
+    view: 'home',
+    matchId: MATCH_ID,
+    matchTab: 'live',
+    playerId: '',
+    articleId: null,
+    teamsGender: 'All',
+  });
 
-  useEffect(() => {
-    const controller = new AbortController();
+  const activeSection = navState.view;
+  const selectedMatchId = navState.matchId;
+  const matchDetailTab = navState.matchTab;
+  const selectedProfileId = navState.playerId;
+  const teamsGenderFilter = navState.teamsGender;
 
-    async function checkHealth() {
-      try {
-        setLoading(true);
-        setError(null);
-        const response = await fetch(`${API_URL}/health`, {
-          signal: controller.signal,
-        });
-        if (!response.ok) {
-          throw new Error(`Health check failed with status ${response.status}`);
-        }
-        const data = await response.json();
-        setHealth(data);
-      } catch (err) {
-        if (err.name !== 'AbortError') {
-          setError(err.message || 'Unable to reach the Krikbuzz Live API.');
-        }
-      } finally {
-        if (!controller.signal.aborted) {
-          setLoading(false);
+  const [selectedMatchDetail, setSelectedMatchDetail] = useState(null);
+  const [tickerFormat, setTickerFormat] = useState('ALL');
+  const [scheduleFormat, setScheduleFormat] = useState('ALL');
+  const [resultsFormat, setResultsFormat] = useState('ALL');
+
+  const [matchesList, setMatchesList] = useState([]);
+  const [newsData, setNewsData] = useState({ featured: null, articles: [] });
+  const [videosList, setVideosList] = useState([]);
+
+  const [selectedArticle, setSelectedArticle] = useState(null);
+  const [selectedVideo, setSelectedVideo] = useState(null);
+  const [playerActionTarget, setPlayerActionTarget] = useState(null);
+  const [perfModalState, setPerfModalState] = useState(null);
+  const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [switchingFormat, setSwitchingFormat] = useState(false);
+
+  const {
+    match,
+    balls,
+    lastSeq,
+    status,
+    lastUpdated,
+    isLoading,
+    reconnectNow,
+    chatMessages,
+    hydrateChatMessages,
+    leaderboard,
+    setLeaderboard,
+    lastPredictionEvent,
+  } = useMatchSocket(MATCH_ID);
+
+  const { isReminderSet, toggleReminder, toastMessage, clearToast } = useMatchReminders();
+
+  const loadPortalOverview = useCallback(async () => {
+    try {
+      const [matchesRes, newsRes, videosRes] = await Promise.all([
+        fetch(`${API_URL}/api/matches`),
+        fetch(`${API_URL}/api/portal/news?limit=10`),
+        fetch(`${API_URL}/api/portal/videos?limit=6`),
+      ]);
+      if (matchesRes.ok) {
+        const list = await matchesRes.json();
+        if (Array.isArray(list)) {
+          const ordered = [
+            ...list.filter((m) => m.matchId === 'demo'),
+            ...list.filter((m) => m.matchId !== 'demo'),
+          ];
+          setMatchesList(ordered);
         }
       }
+      if (newsRes.ok) {
+        const data = await newsRes.json();
+        setNewsData({
+          featured: data.featured || null,
+          articles: Array.isArray(data.articles) ? data.articles : [],
+        });
+      }
+      if (videosRes.ok) {
+        const data = await videosRes.json();
+        setVideosList(Array.isArray(data.videos) ? data.videos : []);
+      }
+    } catch {
+      // Initial network failure recovers cleanly on retry/tab visit
     }
-
-    checkHealth();
-    return () => controller.abort();
   }, []);
 
+  useEffect(() => {
+    loadPortalOverview();
+  }, [loadPortalOverview]);
+
+  async function handleSwitchFormat(format) {
+    if (switchingFormat) return;
+    setSwitchingFormat(true);
+    try {
+      await fetch(`${API_URL}/api/matches/demo/format`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ format }),
+      });
+    } finally {
+      setSwitchingFormat(false);
+    }
+  }
+
+  function handleNavigateSection(sec, overrides = {}) {
+    navigate((prev) => ({
+      ...prev,
+      view: sec,
+      matchId: sec === 'live' && !overrides.matchId ? 'demo' : overrides.matchId ?? prev.matchId,
+      matchTab: sec === 'live' && !overrides.matchTab ? 'live' : overrides.matchTab ?? prev.matchTab,
+      playerId: overrides.playerId ?? '',
+      articleId: null,
+      teamsGender:
+        overrides.teamsGender ?? (sec === 'teams' ? 'All' : prev.teamsGender),
+    }));
+  }
+
+  function handleSelectMatch(targetMatch, initialTab = 'live') {
+    if (!targetMatch) return;
+    setSelectedMatchDetail(targetMatch);
+    navigate({
+      view: 'live',
+      matchId: targetMatch.matchId,
+      matchTab: initialTab,
+      playerId: '',
+      articleId: null,
+      teamsGender: teamsGenderFilter,
+    });
+  }
+
+  function handleSelectMatchById(matchId, initialTab = 'live') {
+    const found = matchesList.find((m) => m.matchId === matchId);
+    if (found) {
+      setSelectedMatchDetail(found);
+    } else if (matchId !== selectedMatchId) {
+      setSelectedMatchDetail(null);
+    }
+    navigate({
+      view: 'live',
+      matchId,
+      matchTab: initialTab,
+      playerId: '',
+      articleId: null,
+      teamsGender: teamsGenderFilter,
+    });
+  }
+
+  useEffect(() => {
+    if (activeSection !== 'live' || selectedMatchId === 'demo') {
+      return;
+    }
+    let cancelled = false;
+    fetch(`${API_URL}/api/matches/${encodeURIComponent(selectedMatchId)}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!cancelled && data) {
+          setSelectedMatchDetail(data);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [activeSection, selectedMatchId]);
+
+  // Keep selectedArticle synchronized with navigation history articleId
+  useEffect(() => {
+    if (!navState.articleId) {
+      setSelectedArticle(null);
+      return;
+    }
+    if (selectedArticle?.articleId === navState.articleId) {
+      return;
+    }
+    const allKnown = [
+      ...(newsData.featured ? [newsData.featured] : []),
+      ...(newsData.articles || []),
+    ];
+    const matchArticle = allKnown.find((a) => a.articleId === navState.articleId);
+    if (matchArticle) {
+      setSelectedArticle(matchArticle);
+      return;
+    }
+    let cancelled = false;
+    fetch(`${API_URL}/api/portal/news/${encodeURIComponent(navState.articleId)}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!cancelled && data?.article) {
+          setSelectedArticle(data.article);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [navState.articleId, newsData, selectedArticle]);
+
+  function handleSelectArticle(article) {
+    if (!article) return;
+    setSelectedArticle(article);
+    navigate((prev) => ({
+      ...prev,
+      articleId: article.articleId,
+    }));
+  }
+
+  function handleCloseArticle() {
+    setSelectedArticle(null);
+    if (navState.articleId && canGoBack) {
+      goBack();
+    } else if (navState.articleId) {
+      navigate((prev) => ({ ...prev, articleId: null }));
+    }
+  }
+
+  function handleQuickAction(actionId) {
+    if (actionId === 'ind-men') {
+      handleNavigateSection('teams', { teamsGender: 'Men' });
+    } else if (actionId === 'ind-women') {
+      handleNavigateSection('teams', { teamsGender: 'Women' });
+    } else if (actionId === 't20-live') {
+      handleSelectMatchById('demo', 'live');
+    } else if (actionId === 'reminders') {
+      handleNavigateSection('schedule');
+    } else if (actionId === 'leaderboard') {
+      handleSelectMatchById('demo', 'live');
+    } else if (actionId === 'ask-ai') {
+      handleSelectMatchById('demo', 'live');
+    } else if (actionId === 'news') {
+      handleNavigateSection('news');
+    } else if (actionId === 'videos') {
+      handleNavigateSection('videos');
+    }
+  }
+
+  const activeMatchObj =
+    selectedMatchId === 'demo'
+      ? match
+      : selectedMatchDetail || matchesList.find((m) => m.matchId === selectedMatchId) || null;
+
+  function handlePlayerClick(playerName, event, role = '') {
+    const rect = event?.currentTarget?.getBoundingClientRect?.() || null;
+    setPlayerActionTarget({
+      name: playerName,
+      role,
+      matchId: selectedMatchId,
+      rect,
+    });
+  }
+
+  function handleOpenPlayerProfile(playerIdOrName) {
+    navigate((prev) => ({
+      ...prev,
+      view: 'player',
+      playerId: playerIdOrName,
+      articleId: null,
+    }));
+  }
+
+  const showCarousel = activeSection === 'home' || activeSection === 'live';
+
   return (
-    <main style={{ maxWidth: '480px', margin: '2rem auto', padding: '1rem' }}>
-      <h1 style={{ fontSize: '1.5rem', fontWeight: 700, marginBottom: '0.75rem' }}>
-        Krikbuzz Live
-      </h1>
+    <div className="min-h-screen bg-[#E3E6E3] text-gray-900">
+      <Navbar
+        activeSection={activeSection}
+        onSelectSection={(sec) => handleNavigateSection(sec)}
+        wsStatus={status}
+        onReconnect={reconnectNow}
+        onOpenAuth={() => setAuthModalOpen(true)}
+        matches={matchesList.map((m) => (m.matchId === 'demo' && match ? match : m))}
+        tickerFormat={tickerFormat}
+        onTickerFormatChange={setTickerFormat}
+        onSelectMatch={(m) => handleSelectMatch(m, 'live')}
+        canGoBack={canGoBack}
+        canGoForward={canGoForward}
+        onGoBack={goBack}
+        onGoForward={goForward}
+      />
 
-      <section
-        style={{
-          padding: '1rem',
-          borderRadius: '0.5rem',
-          border: '1px solid #e5e7eb',
-          backgroundColor: '#ffffff',
-        }}
-      >
-        {loading && <p>Checking backend health...</p>}
+      {showCarousel && (
+        <MatchCarousel
+          matches={matchesList}
+          liveMatch={match}
+          onSelectMatch={(m) => handleSelectMatch(m, 'live')}
+          onFooterAction={(m) => {
+            if (m.status === 'upcoming') {
+              handleSelectMatch(m, 'info');
+            } else {
+              handleSelectMatch(m, 'scorecard');
+            }
+          }}
+        />
+      )}
 
-        {!loading && error && (
-          <div role="alert" style={{ color: '#b91c1c' }}>
-            <strong>Backend unreachable:</strong> {error}
-          </div>
+      <main className="pb-16">
+        {activeSection === 'home' && (
+          <HomeDashboard
+            newsData={newsData}
+            videos={videosList}
+            liveMatch={match}
+            onSelectArticle={handleSelectArticle}
+            onSelectVideo={setSelectedVideo}
+            onOpenLiveCentre={() => handleSelectMatchById('demo', 'live')}
+            onQuickAction={handleQuickAction}
+          />
         )}
 
-        {!loading && !error && health && (
-          <div style={{ color: '#065f46' }}>
-            <p>
-              <strong>Connected:</strong> {health.service}
-            </p>
-            <p>
-              <strong>Status:</strong> {health.status}
-            </p>
-          </div>
+        {activeSection === 'live' && (
+          <MatchDetailPage
+            match={activeMatchObj}
+            activeTab={matchDetailTab}
+            onTabChange={(tab) =>
+              navigate((prev) => ({
+                ...prev,
+                view: 'live',
+                matchTab: tab,
+                articleId: null,
+              }))
+            }
+            lastSeq={lastSeq}
+            balls={balls}
+            isLoadingBalls={isLoading}
+            lastUpdated={lastUpdated}
+            onSwitchFormat={handleSwitchFormat}
+            switchingFormat={switchingFormat}
+            chatMessages={chatMessages}
+            hydrateChatMessages={hydrateChatMessages}
+            leaderboard={leaderboard}
+            setLeaderboard={setLeaderboard}
+            lastPredictionEvent={lastPredictionEvent}
+            onOpenAuth={() => setAuthModalOpen(true)}
+            videos={videosList}
+            onSelectVideo={setSelectedVideo}
+            onSelectArticle={handleSelectArticle}
+            isReminderSet={isReminderSet}
+            onToggleReminder={toggleReminder}
+            onNavigateSection={(sec) => handleNavigateSection(sec)}
+            onPlayerClick={handlePlayerClick}
+          />
         )}
-      </section>
-    </main>
+
+        {activeSection === 'schedule' && (
+          <section className="max-w-3xl mx-auto px-3 sm:px-4 py-4 space-y-3">
+            <div className="rounded-lg bg-white border border-gray-200 p-3 flex flex-wrap items-center justify-between gap-2 shadow-sm">
+              <h2 className="text-sm font-extrabold text-gray-900">Upcoming Schedule</h2>
+              <div className="flex items-center gap-1.5">
+                {FORMAT_FILTER_OPTIONS.map((fmt) => (
+                  <button
+                    key={fmt}
+                    type="button"
+                    onClick={() => setScheduleFormat(fmt)}
+                    className={`px-2.5 py-1 rounded-full text-[11px] font-bold border transition ${
+                      scheduleFormat === fmt
+                        ? 'bg-[#009270] text-white border-[#009270]'
+                        : 'bg-gray-50 text-gray-600 border-gray-200'
+                    }`}
+                  >
+                    {fmt === 'ALL' ? 'All' : fmt}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <UpcomingMatches
+              formatFilter={scheduleFormat}
+              isReminderSet={isReminderSet}
+              onToggleReminder={toggleReminder}
+              onSelectMatch={(m) => handleSelectMatch(m, 'info')}
+            />
+          </section>
+        )}
+
+        {activeSection === 'archives' && (
+          <section className="max-w-3xl mx-auto px-3 sm:px-4 py-4 space-y-3">
+            <div className="rounded-lg bg-white border border-gray-200 p-3 flex flex-wrap items-center justify-between gap-2 shadow-sm">
+              <h2 className="text-sm font-extrabold text-gray-900">Recent Results & Archives</h2>
+              <div className="flex items-center gap-1.5">
+                {FORMAT_FILTER_OPTIONS.map((fmt) => (
+                  <button
+                    key={fmt}
+                    type="button"
+                    onClick={() => setResultsFormat(fmt)}
+                    className={`px-2.5 py-1 rounded-full text-[11px] font-bold border transition ${
+                      resultsFormat === fmt
+                        ? 'bg-[#009270] text-white border-[#009270]'
+                        : 'bg-gray-50 text-gray-600 border-gray-200'
+                    }`}
+                  >
+                    {fmt === 'ALL' ? 'All' : fmt}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <CompletedMatches
+              formatFilter={resultsFormat}
+              onSelectMatch={(m) => handleSelectMatch(m, 'live')}
+            />
+          </section>
+        )}
+
+        {activeSection === 'news' && (
+          <section className="max-w-5xl mx-auto px-3 sm:px-4 py-4">
+            <NewsView onSelectArticle={handleSelectArticle} />
+          </section>
+        )}
+
+        {activeSection === 'series' && (
+          <section className="max-w-4xl mx-auto px-3 sm:px-4 py-4">
+            <SeriesView onSelectMatch={handleSelectMatch} />
+          </section>
+        )}
+
+        {activeSection === 'teams' && (
+          <section className="max-w-5xl mx-auto px-3 sm:px-4 py-4">
+            <TeamsView
+              initialGender={teamsGenderFilter}
+              onNavigateSection={(sec) => handleNavigateSection(sec)}
+            />
+          </section>
+        )}
+
+        {activeSection === 'videos' && (
+          <section className="max-w-5xl mx-auto px-3 sm:px-4 py-4">
+            <VideosView onSelectVideo={setSelectedVideo} />
+          </section>
+        )}
+
+        {activeSection === 'rankings' && (
+          <section className="max-w-4xl mx-auto px-3 sm:px-4 py-4">
+            <RankingsView />
+          </section>
+        )}
+
+        {activeSection === 'player' && (
+          <PlayerProfilePage
+            playerId={selectedProfileId}
+            onBack={goBack}
+            onOpenMatch={(mId) => handleSelectMatchById(mId, 'live')}
+          />
+        )}
+      </main>
+
+      {toastMessage && (
+        <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-40 w-[calc(100%-2rem)] max-w-md">
+          <div className="flex items-center justify-between gap-3 rounded-xl bg-gray-900 text-white px-4 py-2.5 text-xs shadow-lg">
+            <span>{toastMessage}</span>
+            <button
+              type="button"
+              onClick={clearToast}
+              aria-label="Dismiss notification"
+              className="text-gray-300 hover:text-white font-bold"
+            >
+              ✕
+            </button>
+          </div>
+        </div>
+      )}
+
+      <ArticleModal
+        article={selectedArticle}
+        onClose={handleCloseArticle}
+        onOpenRelatedMatch={handleSelectMatchById}
+      />
+
+      <VideoModal
+        video={selectedVideo}
+        onClose={() => setSelectedVideo(null)}
+        onOpenLive={() => handleSelectMatchById('demo', 'live')}
+      />
+
+      <AuthModal isOpen={authModalOpen} onClose={() => setAuthModalOpen(false)} />
+
+      <PlayerActionMenu
+        target={playerActionTarget}
+        onClose={() => setPlayerActionTarget(null)}
+        onViewMatchPerformance={(name, mId) => setPerfModalState({ name, matchId: mId })}
+        onViewProfile={handleOpenPlayerProfile}
+      />
+
+      <PlayerMatchPerformanceModal
+        playerName={perfModalState?.name}
+        matchId={perfModalState?.matchId}
+        onClose={() => setPerfModalState(null)}
+        onOpenFullProfile={handleOpenPlayerProfile}
+      />
+    </div>
   );
 }

@@ -53,6 +53,21 @@ const ballSchema = new mongoose.Schema(
       type: String,
       default: '',
     },
+    highlightTag: {
+      type: String,
+      enum: [
+        'none',
+        'four',
+        'six',
+        'wicket',
+        'fifty',
+        'hundred',
+        'dropped_catch',
+        'udrs',
+        'other',
+      ],
+      default: 'none',
+    },
   },
   { timestamps: true }
 );
