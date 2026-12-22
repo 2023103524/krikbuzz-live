@@ -1,6 +1,8 @@
 import { Match } from '../models/Match.js';
 import { Ball } from '../models/Ball.js';
 import { matchEvents } from './matchEvents.js';
+import { evaluatePredictionsForBall } from './predictionEvaluator.js';
+import { generateCommentary } from './llmService.js';
 
 const MATCH_ID = 'demo';
 const RAW_INTERVAL = Number(process.env.BALL_INTERVAL_MS);
@@ -104,6 +106,34 @@ function isInningsOver(score) {
   return score.overs >= OVERS_PER_INNINGS || score.wickets >= MAX_WICKETS;
 }
 
+function isKeyMoment(ball) {
+  return (
+    ball.outcome === '4' ||
+    ball.outcome === '6' ||
+    ball.outcome === 'W' ||
+    ball.ballInOver === 6
+  );
+}
+
+async function enrichBallCommentary({ match, ball }) {
+  try {
+    const aiCommentary = await generateCommentary({ match, ball });
+    if (aiCommentary && aiCommentary !== ball.commentary) {
+      await Ball.updateOne(
+        { matchId: ball.matchId, seq: ball.seq },
+        { $set: { commentary: aiCommentary } }
+      );
+      matchEvents.emit('commentary_update', {
+        matchId: ball.matchId,
+        seq: ball.seq,
+        commentary: aiCommentary,
+      });
+    }
+  } catch (err) {
+    console.error('[DEMO] AI commentary enrichment error:', err.message);
+  }
+}
+
 async function tick() {
   if (isTicking) {
     return;
@@ -195,10 +225,23 @@ async function tick() {
 
     await match.save();
 
+    const matchObj = match.toObject();
+    const ballObj = ball.toObject();
+
     matchEvents.emit('ball', {
-      match: match.toObject(),
-      ball: ball.toObject(),
+      match: matchObj,
+      ball: ballObj,
     });
+
+    if (isKeyMoment(ballObj)) {
+      enrichBallCommentary({ match: matchObj, ball: ballObj });
+    }
+
+    try {
+      await evaluatePredictionsForBall(MATCH_ID, ballObj);
+    } catch (evalErr) {
+      console.error('[DEMO] Prediction evaluation error:', evalErr.message);
+    }
 
     console.log(
       `[DEMO] seq=${nextSeq} ${over}.${ballInOver} ${delivery.outcome} | ${match.battingTeam} ${match.score.runs}/${match.score.wickets} (${match.score.overs}.${match.score.balls})`
