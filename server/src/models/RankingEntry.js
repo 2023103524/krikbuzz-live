@@ -35,6 +35,23 @@ const rankingEntrySchema = new mongoose.Schema(
       type: Number,
       required: true,
     },
+    matches: {
+      type: Number,
+      default: 0,
+    },
+    points: {
+      type: Number,
+      default: 0,
+    },
+    trend: {
+      type: String,
+      enum: ['up', 'down', 'same'],
+      default: 'same',
+    },
+    trendDelta: {
+      type: Number,
+      default: 0,
+    },
   },
   { timestamps: true }
 );

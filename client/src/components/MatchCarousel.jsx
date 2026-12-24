@@ -49,7 +49,13 @@ function getCardStatusText(match) {
   return `Starts ${label}`;
 }
 
-export function MatchCarousel({ matches, liveMatch, onSelectMatch, onFooterAction }) {
+export function MatchCarousel({
+  matches,
+  liveMatch,
+  onSelectMatch,
+  onFooterAction,
+  onFooterPrimary,
+}) {
   const scrollRef = useRef(null);
   const [canScrollLeft, setCanScrollLeft] = useState(false);
   const [canScrollRight, setCanScrollRight] = useState(false);
@@ -187,7 +193,9 @@ export function MatchCarousel({ matches, liveMatch, onSelectMatch, onFooterActio
               <div className="bg-gray-50 border-t border-gray-100 px-3 py-1.5 flex items-center justify-between text-[10px] uppercase tracking-wide font-semibold text-gray-500">
                 <button
                   type="button"
-                  onClick={() => onSelectMatch(match)}
+                  onClick={() =>
+                    onFooterPrimary ? onFooterPrimary(match, footerLabel) : onSelectMatch(match)
+                  }
                   className="hover:text-[#009270] transition"
                 >
                   {footerLabel}

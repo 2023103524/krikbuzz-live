@@ -1,5 +1,7 @@
+import { useEffect, useRef, useState } from 'react';
 import { useAuth } from '../context/AuthContext.jsx';
 import { NavHistoryButtons } from './NavHistoryButtons.jsx';
+import { ASSOCIATE_TEAMS_LIST, TEST_TEAMS_LIST, TeamFlag } from './common/TeamFlag.jsx';
 
 const NAV_ITEMS = [
   { id: 'live_scores', label: 'Live Scores' },
@@ -28,6 +30,7 @@ function getTickerLabel(match) {
 export function Navbar({
   activeSection,
   onSelectSection,
+  onSelectTeam,
   wsStatus,
   onReconnect,
   onOpenAuth,
@@ -41,6 +44,42 @@ export function Navbar({
   onGoForward,
 }) {
   const { user, logout } = useAuth();
+  const [teamsMenuOpen, setTeamsMenuOpen] = useState(false);
+  const closeTimerRef = useRef(null);
+  const teamsDropdownRef = useRef(null);
+
+  useEffect(() => {
+    function handleOutside(event) {
+      if (teamsDropdownRef.current && !teamsDropdownRef.current.contains(event.target)) {
+        setTeamsMenuOpen(false);
+      }
+    }
+    function handleEsc(event) {
+      if (event.key === 'Escape') setTeamsMenuOpen(false);
+    }
+    document.addEventListener('mousedown', handleOutside);
+    document.addEventListener('keydown', handleEsc);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('keydown', handleEsc);
+      if (closeTimerRef.current) clearTimeout(closeTimerRef.current);
+    };
+  }, []);
+
+  function openTeamsMenu() {
+    if (closeTimerRef.current) {
+      clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+    }
+    setTeamsMenuOpen(true);
+  }
+
+  function scheduleCloseTeamsMenu() {
+    if (closeTimerRef.current) clearTimeout(closeTimerRef.current);
+    closeTimerRef.current = setTimeout(() => {
+      setTeamsMenuOpen(false);
+    }, 150);
+  }
 
   const statusDot =
     wsStatus === 'live'
@@ -69,33 +108,148 @@ export function Navbar({
                 onGoBack={onGoBack}
                 onGoForward={onGoForward}
               />
-              <button
-                type="button"
-                onClick={() => onSelectSection('home')}
-                className="flex items-center gap-1.5 shrink-0 focus:outline-none"
+              <a
+                href="/"
+                onClick={(e) => {
+                  e.preventDefault();
+                  onSelectSection('home');
+                }}
+                aria-label="Krikbuzz Live Home"
+                className="flex items-center shrink-0 focus:outline-none hover:opacity-95 transition"
               >
-                <span className="text-lg sm:text-xl font-black tracking-tight lowercase">
-                  krikbuzz
-                </span>
-                <span className="hidden sm:inline-block rounded bg-white/15 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider">
-                  Live
-                </span>
-              </button>
+                <img
+                  src="/krikbuzz-logo.png"
+                  alt="Krikbuzz Live"
+                  className="h-7 w-auto object-contain"
+                />
+              </a>
             </div>
 
             <nav
               aria-label="Primary Navigation"
-              className="hidden lg:flex items-center gap-0.5 overflow-x-auto no-scrollbar"
+              className="hidden lg:flex items-center gap-0.5"
             >
               {NAV_ITEMS.map((item) => {
+                const isTeamsItem = item.id === 'teams';
                 const isActive =
                   activeSection === item.id ||
-                  (item.id === 'live_scores' && activeSection === 'live');
+                  (item.id === 'live_scores' && activeSection === 'live') ||
+                  (isTeamsItem && activeSection === 'team_detail');
+
+                if (isTeamsItem) {
+                  return (
+                    <div
+                      key={item.id}
+                      ref={teamsDropdownRef}
+                      className="relative"
+                      onMouseEnter={openTeamsMenu}
+                      onMouseLeave={scheduleCloseTeamsMenu}
+                    >
+                      <button
+                        type="button"
+                        aria-haspopup="true"
+                        aria-expanded={teamsMenuOpen}
+                        onClick={() => {
+                          if (teamsMenuOpen) {
+                            setTeamsMenuOpen(false);
+                            onSelectSection('teams');
+                          } else {
+                            openTeamsMenu();
+                          }
+                        }}
+                        className={`inline-flex items-center gap-1 px-2 py-1.5 rounded text-[13px] font-medium whitespace-nowrap transition ${
+                          isActive || teamsMenuOpen
+                            ? 'bg-[#007358] text-white'
+                            : 'text-emerald-50 hover:bg-white/10'
+                        }`}
+                      >
+                        <span>Teams</span>
+                        <span className="text-[10px]" aria-hidden="true">
+                          ▾
+                        </span>
+                      </button>
+
+                      {teamsMenuOpen && (
+                        <div className="absolute left-0 top-full mt-0 w-[410px] rounded-b-lg border border-gray-200 bg-white text-gray-800 shadow-xl z-50 p-4">
+                          <div className="grid grid-cols-2 gap-x-5">
+                            {/* Column 1: Test Teams */}
+                            <div>
+                              <h3 className="text-[12px] font-extrabold text-gray-900 mb-2">
+                                Test Teams
+                              </h3>
+                              <ul className="space-y-1">
+                                {TEST_TEAMS_LIST.map((team) => (
+                                  <li key={team.code}>
+                                    <a
+                                      href={`/teams/${team.slug}`}
+                                      onClick={(e) => {
+                                        e.preventDefault();
+                                        setTeamsMenuOpen(false);
+                                        if (onSelectTeam) onSelectTeam(team.slug);
+                                      }}
+                                      className="flex items-center gap-2 py-1 px-1 rounded text-[12px] text-gray-700 hover:bg-emerald-50 hover:text-[#009270] transition"
+                                    >
+                                      <TeamFlag team={team.code} />
+                                      <span className="truncate">{team.name}</span>
+                                    </a>
+                                  </li>
+                                ))}
+                              </ul>
+                            </div>
+
+                            {/* Column 2: Associate Teams */}
+                            <div>
+                              <h3 className="text-[12px] font-extrabold text-gray-900 mb-2">
+                                Associate Teams
+                              </h3>
+                              <ul className="space-y-1">
+                                {ASSOCIATE_TEAMS_LIST.map((team) => (
+                                  <li key={team.code}>
+                                    <a
+                                      href={`/teams/${team.slug}`}
+                                      onClick={(e) => {
+                                        e.preventDefault();
+                                        setTeamsMenuOpen(false);
+                                        if (onSelectTeam) onSelectTeam(team.slug);
+                                      }}
+                                      className="flex items-center gap-2 py-1 px-1 rounded text-[12px] text-gray-700 hover:bg-emerald-50 hover:text-[#009270] transition"
+                                    >
+                                      <TeamFlag team={team.code} />
+                                      <span className="truncate">{team.name}</span>
+                                    </a>
+                                  </li>
+                                ))}
+                              </ul>
+                            </div>
+                          </div>
+
+                          <div className="mt-2 pt-2 border-t border-gray-100 flex justify-end">
+                            <a
+                              href="/teams"
+                              onClick={(e) => {
+                                e.preventDefault();
+                                setTeamsMenuOpen(false);
+                                onSelectSection('teams');
+                              }}
+                              className="text-[12px] font-semibold text-[#1D4ED8] hover:underline"
+                            >
+                              More...
+                            </a>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                }
+
                 return (
                   <button
                     key={item.id}
                     type="button"
-                    onClick={() => onSelectSection(item.id)}
+                    onClick={() => {
+                      setTeamsMenuOpen(false);
+                      onSelectSection(item.id);
+                    }}
                     className={`px-2 py-1.5 rounded text-[13px] font-medium whitespace-nowrap transition ${
                       isActive ? 'bg-[#007358] text-white' : 'text-emerald-50 hover:bg-white/10'
                     }`}

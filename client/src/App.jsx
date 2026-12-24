@@ -12,9 +12,12 @@ import { UpcomingMatches } from './components/UpcomingMatches.jsx';
 import { CompletedMatches } from './components/CompletedMatches.jsx';
 import { NewsView } from './components/NewsView.jsx';
 import { SeriesView } from './components/SeriesView.jsx';
+import { SeriesDetailPage } from './components/SeriesDetailPage.jsx';
 import { TeamsView } from './components/TeamsView.jsx';
+import { TeamDetailPage } from './components/TeamDetailPage.jsx';
 import { VideosView } from './components/VideosView.jsx';
 import { RankingsView } from './components/RankingsView.jsx';
+import { Footer } from './components/Footer.jsx';
 import { PlayerActionMenu } from './components/player/PlayerActionMenu.jsx';
 import { PlayerMatchPerformanceModal } from './components/player/PlayerMatchPerformanceModal.jsx';
 import { PlayerProfilePage } from './components/player/PlayerProfilePage.jsx';
@@ -36,7 +39,12 @@ export default function App() {
     view: 'home',
     matchId: MATCH_ID,
     matchTab: 'live',
+    interactiveMode: 'feed',
     playerId: '',
+    seriesId: '',
+    seriesTab: 'matches',
+    teamSlug: '',
+    teamTab: 'home',
     articleId: null,
     teamsGender: 'All',
   });
@@ -45,6 +53,10 @@ export default function App() {
   const selectedMatchId = navState.matchId;
   const matchDetailTab = navState.matchTab;
   const selectedProfileId = navState.playerId;
+  const selectedSeriesId = navState.seriesId;
+  const selectedSeriesTab = navState.seriesTab;
+  const selectedTeamSlug = navState.teamSlug;
+  const selectedTeamTab = navState.teamTab;
   const teamsGenderFilter = navState.teamsGender;
 
   const [selectedMatchDetail, setSelectedMatchDetail] = useState(null);
@@ -137,41 +149,79 @@ export default function App() {
       view: sec,
       matchId: sec === 'live' && !overrides.matchId ? 'demo' : overrides.matchId ?? prev.matchId,
       matchTab: sec === 'live' && !overrides.matchTab ? 'live' : overrides.matchTab ?? prev.matchTab,
+      interactiveMode: overrides.interactiveMode ?? 'feed',
       playerId: overrides.playerId ?? '',
+      seriesId: overrides.seriesId ?? prev.seriesId,
+      seriesTab: overrides.seriesTab ?? prev.seriesTab,
       articleId: null,
       teamsGender:
         overrides.teamsGender ?? (sec === 'teams' ? 'All' : prev.teamsGender),
     }));
   }
 
-  function handleSelectMatch(targetMatch, initialTab = 'live') {
+  function handleSelectSeries(seriesNameOrSlug, tab = 'matches') {
+    if (!seriesNameOrSlug) return;
+    const slug = String(seriesNameOrSlug)
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '');
+    navigate((prev) => ({
+      ...prev,
+      view: 'series_detail',
+      seriesId: slug,
+      seriesTab: tab,
+      articleId: null,
+    }));
+  }
+
+  function handleSelectTeam(teamSlugOrCode, tab = 'home') {
+    if (!teamSlugOrCode) return;
+    const slug = String(teamSlugOrCode)
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '');
+    navigate((prev) => ({
+      ...prev,
+      view: 'team_detail',
+      teamSlug: slug,
+      teamTab: tab,
+      articleId: null,
+    }));
+  }
+
+  function handleSelectMatch(targetMatch, initialTab = 'live', interactiveMode = 'feed') {
     if (!targetMatch) return;
     setSelectedMatchDetail(targetMatch);
-    navigate({
+    navigate((prev) => ({
+      ...prev,
       view: 'live',
       matchId: targetMatch.matchId,
       matchTab: initialTab,
+      interactiveMode,
       playerId: '',
       articleId: null,
       teamsGender: teamsGenderFilter,
-    });
+    }));
   }
 
-  function handleSelectMatchById(matchId, initialTab = 'live') {
+  function handleSelectMatchById(matchId, initialTab = 'live', interactiveMode = 'feed') {
     const found = matchesList.find((m) => m.matchId === matchId);
     if (found) {
       setSelectedMatchDetail(found);
     } else if (matchId !== selectedMatchId) {
       setSelectedMatchDetail(null);
     }
-    navigate({
+    navigate((prev) => ({
+      ...prev,
       view: 'live',
       matchId,
       matchTab: initialTab,
+      interactiveMode,
       playerId: '',
       articleId: null,
       teamsGender: teamsGenderFilter,
-    });
+    }));
   }
 
   useEffect(() => {
@@ -248,13 +298,13 @@ export default function App() {
     } else if (actionId === 'ind-women') {
       handleNavigateSection('teams', { teamsGender: 'Women' });
     } else if (actionId === 't20-live') {
-      handleSelectMatchById('demo', 'live');
+      handleSelectMatchById('demo', 'live', 'feed');
     } else if (actionId === 'reminders') {
       handleNavigateSection('schedule');
     } else if (actionId === 'leaderboard') {
-      handleSelectMatchById('demo', 'live');
+      handleSelectMatchById('demo', 'live', 'predictions');
     } else if (actionId === 'ask-ai') {
-      handleSelectMatchById('demo', 'live');
+      handleSelectMatchById('demo', 'live', 'ai');
     } else if (actionId === 'news') {
       handleNavigateSection('news');
     } else if (actionId === 'videos') {
@@ -289,10 +339,11 @@ export default function App() {
   const showCarousel = activeSection === 'home' || activeSection === 'live';
 
   return (
-    <div className="min-h-screen bg-[#E3E6E3] text-gray-900">
+    <div className="min-h-screen flex flex-col bg-[#E3E6E3] text-gray-900">
       <Navbar
         activeSection={activeSection}
         onSelectSection={(sec) => handleNavigateSection(sec)}
+        onSelectTeam={handleSelectTeam}
         wsStatus={status}
         onReconnect={reconnectNow}
         onOpenAuth={() => setAuthModalOpen(true)}
@@ -311,17 +362,26 @@ export default function App() {
           matches={matchesList}
           liveMatch={match}
           onSelectMatch={(m) => handleSelectMatch(m, 'live')}
+          onFooterPrimary={(m) => {
+            if (m.status === 'completed') {
+              handleSelectSeries(m.series || m.title, 'points_table');
+            } else if (m.status === 'upcoming') {
+              handleNavigateSection('schedule');
+            } else {
+              handleSelectMatch(m, 'live');
+            }
+          }}
           onFooterAction={(m) => {
             if (m.status === 'upcoming') {
               handleSelectMatch(m, 'info');
             } else {
-              handleSelectMatch(m, 'scorecard');
+              handleSelectMatch(m, 'forecast');
             }
           }}
         />
       )}
 
-      <main className="pb-16">
+      <main className="flex-1 pb-12">
         {activeSection === 'home' && (
           <HomeDashboard
             newsData={newsData}
@@ -342,6 +402,7 @@ export default function App() {
             onSelectMatch={(m, tab = 'live') => handleSelectMatch(m, tab)}
             onSelectVideo={setSelectedVideo}
             onNavigateSection={(sec) => handleNavigateSection(sec)}
+            onSelectTeam={handleSelectTeam}
           />
         )}
 
@@ -349,6 +410,7 @@ export default function App() {
           <MatchDetailPage
             match={activeMatchObj}
             activeTab={matchDetailTab}
+            initialInteractiveMode={navState.interactiveMode}
             onTabChange={(tab) =>
               navigate((prev) => ({
                 ...prev,
@@ -375,6 +437,7 @@ export default function App() {
             isReminderSet={isReminderSet}
             onToggleReminder={toggleReminder}
             onNavigateSection={(sec) => handleNavigateSection(sec)}
+            onSelectSeries={handleSelectSeries}
             onPlayerClick={handlePlayerClick}
           />
         )}
@@ -447,17 +510,73 @@ export default function App() {
 
         {activeSection === 'series' && (
           <section className="max-w-[980px] mx-auto px-2 sm:px-3 py-3">
-            <SeriesView onSelectMatch={handleSelectMatch} />
+            <SeriesView
+              onSelectMatch={(m, tab = 'live') => handleSelectMatch(m, tab)}
+              onSelectSeries={handleSelectSeries}
+            />
           </section>
+        )}
+
+        {activeSection === 'series_detail' && (
+          <SeriesDetailPage
+            seriesId={selectedSeriesId}
+            activeTab={selectedSeriesTab}
+            onTabChange={(tab) =>
+              navigate((prev) => ({
+                ...prev,
+                view: 'series_detail',
+                seriesTab: tab,
+                articleId: null,
+              }))
+            }
+            liveMatch={match}
+            onSelectMatch={(m, tab = 'live') => handleSelectMatch(m, tab)}
+            onSelectArticle={handleSelectArticle}
+            onSelectVideo={setSelectedVideo}
+            onPlayerClick={(name, e, role) => {
+              const rect = e?.currentTarget?.getBoundingClientRect?.() || null;
+              setPlayerActionTarget({
+                name,
+                role,
+                matchId: selectedMatchId,
+                rect,
+              });
+            }}
+            onViewAllNews={() => handleNavigateSection('news')}
+          />
         )}
 
         {activeSection === 'teams' && (
           <section className="max-w-[980px] mx-auto px-2 sm:px-3 py-3">
             <TeamsView
               initialGender={teamsGenderFilter}
+              onSelectTeam={(slug) => handleSelectTeam(slug, 'home')}
+              onSelectArticle={handleSelectArticle}
               onNavigateSection={(sec) => handleNavigateSection(sec)}
             />
           </section>
+        )}
+
+        {activeSection === 'team_detail' && (
+          <TeamDetailPage
+            teamSlug={selectedTeamSlug}
+            activeTab={selectedTeamTab}
+            onTabChange={(tab) =>
+              navigate((prev) => ({
+                ...prev,
+                view: 'team_detail',
+                teamTab: tab,
+                articleId: null,
+              }))
+            }
+            liveMatch={match}
+            onSelectMatch={(m, tab = 'live') => handleSelectMatch(m, tab)}
+            onSelectArticle={handleSelectArticle}
+            onSelectVideo={setSelectedVideo}
+            onSelectPlayer={handleOpenPlayerProfile}
+            isReminderSet={isReminderSet}
+            onToggleReminder={toggleReminder}
+          />
         )}
 
         {activeSection === 'videos' && (
@@ -468,7 +587,10 @@ export default function App() {
 
         {activeSection === 'rankings' && (
           <section className="max-w-[980px] mx-auto px-2 sm:px-3 py-3">
-            <RankingsView />
+            <RankingsView
+              onSelectTeam={(slug) => handleSelectTeam(slug, 'home')}
+              onSelectPlayer={handleOpenPlayerProfile}
+            />
           </section>
         )}
 
@@ -480,6 +602,8 @@ export default function App() {
           />
         )}
       </main>
+
+      <Footer onNavigateHome={() => handleNavigateSection('home')} />
 
       {toastMessage && (
         <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-40 w-[calc(100%-2rem)] max-w-md">

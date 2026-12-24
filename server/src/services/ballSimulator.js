@@ -1,7 +1,6 @@
 import { Match } from '../models/Match.js';
 import { Ball } from '../models/Ball.js';
 import { Prediction } from '../models/Prediction.js';
-import { NewsArticle } from '../models/NewsArticle.js';
 import { matchEvents } from './matchEvents.js';
 import { evaluatePredictionsForBall } from './predictionEvaluator.js';
 import { generateCommentary } from './llmService.js';
@@ -365,35 +364,100 @@ function isKeyMoment(ball) {
   );
 }
 
-async function publishMatchReportArticle(match) {
-  try {
-    const scoresText = (match.inningsScores || [])
-      .map((inn) => `${inn.team} ${inn.runs}/${inn.wickets} (${inn.overs}.${inn.balls} ov)`)
-      .join(' | ');
-    const articleId = `demo-report-${match.lastSeq}`;
-
-    await NewsArticle.findOneAndUpdate(
-      { articleId },
-      {
-        $setOnInsert: {
-          articleId,
-          title: `${match.title} (${match.format}): ${match.resultSummary}`,
-          summary: scoresText
-            ? `${match.resultSummary}. Innings totals: ${scoresText}.`
-            : match.resultSummary,
-          content: `Full-time in the ${match.format} showcase at ${match.venue || 'Chennai'}.\n\nResult: ${match.resultSummary}.\n\nScorecard summary: ${scoresText || `${match.battingTeam} ${match.score.runs}/${match.score.wickets}`}.`,
-          category: 'Match Report',
-          topicTag: `${match.format} MATCH REPORT`,
-          relatedMatchId: match.matchId,
-          publishedAt: new Date(),
-          isFeatured: false,
-        },
-      },
-      { upsert: true }
-    );
-  } catch (err) {
-    console.error('[DEMO] Dynamic match report error:', err.message);
+function buildRichDeliveryCommentary({
+  delivery,
+  striker,
+  nonStriker,
+  bowler,
+  fielder,
+  dismissalMode,
+  dismissalText,
+  batterStats,
+  match,
+}) {
+  const outcome = delivery.outcome;
+  if (outcome === 'W') {
+    const statLine = `${striker} ${dismissalText} ${batterStats.runs}(${batterStats.balls}) [4s-${batterStats.fours} 6s-${batterStats.sixes}]`;
+    if (dismissalMode === 'bowled') {
+      return `out Bowled!! That's a sharp, full delivery from ${bowler}, nipping back off the seam through the gate. ${striker} tries to drive down the ground but leaves a tiny gap between bat and pad, and the off stump goes cartwheeling! Big breakthrough at ${match.score.runs}/${match.score.wickets}. ${statLine}`;
+    }
+    if (dismissalMode === 'lbw') {
+      return `out LBW!! ${bowler} targets the stumps with a skiddy good-length ball that tails in late. ${striker} plays across the line, gets rapped squarely on the back pad in front of middle, and the umpire raises the finger immediately! A huge wicket in this phase. ${statLine}`;
+    }
+    return `out Caught by ${fielder}!! ${bowler} bangs it into the deck just outside off, extracting extra bounce as ${striker} looks to force it over the infield. Gets a thick edge high into the night sky, and ${fielder} settles cleanly underneath to complete a safe catch! ${statLine}`;
   }
+
+  if (outcome === '6') {
+    const sixTemplates = [
+      `SIX! What a clean strike from ${striker}! ${bowler} misses the yorker and serves up a length ball right in the arc, and ${striker} holds his shape to launch it high over long-on deep into the stands. That puts real pressure right back on ${bowler}.`,
+      `SIX! Smoked over deep mid-wicket! ${bowler} drops slightly short outside off, ${striker} clears the front leg early and sends it sailing way back into the second tier. Brilliant batting under pressure!`,
+    ];
+    return pickRandom(sixTemplates);
+  }
+
+  if (outcome === '4') {
+    const fourTemplates = [
+      `FOUR! Sublime timing through extra cover! ${bowler} pitches up looking for movement, and ${striker} leans gracefully into the drive to pierce the gap between cover and mid-off before the sweeper can cut it off.`,
+      `FOUR! Short and punished! ${bowler} errs slightly down the leg side, and ${striker} swivels cleanly on the back foot to pull it racing past deep backward square leg to the fence.`,
+      `FOUR! Cracked past backward point! Width offered outside off, ${striker} frees his arms with a crisp square cut and gets full value on a lightning-fast outfield.`,
+    ];
+    return pickRandom(fourTemplates);
+  }
+
+  if (outcome === 'WD') {
+    return `Wide! ${bowler} loses his radar and sprays this one well down the leg side beyond the tramline. ${striker} lets it pass harmlessly to the keeper, and an extra run goes on the board.`;
+  }
+
+  if (outcome === 'NB') {
+    return `No ball! ${bowler} oversteps the popping crease while delivering a quick back-of-a-length ball. ${striker} defends cautiously, an extra run is added to the total, and a free hit awaits!`;
+  }
+
+  if (outcome === '3') {
+    return `Three runs! ${bowler} lands it full on middle and leg; ${striker} clips it firmly through mid-wicket where the fielder gives a long chase and slides near the ropes to save the boundary. Smart running between ${striker} and ${nonStriker}.`;
+  }
+
+  if (outcome === '2') {
+    return `Two runs! Back of a length outside off from ${bowler}. ${striker} opens the face of the bat to guide it deep behind point, calling early with ${nonStriker} to turn back comfortably for the second.`;
+  }
+
+  if (outcome === '1') {
+    const singleTemplates = [
+      `Single! Good-length delivery angled into the pads by ${bowler}. ${striker} tucks it softly into the mid-wicket pocket and scampers across with ${nonStriker} to rotate the strike.`,
+      `One run! Driven firmly down the ground towards long-off against ${bowler}'s full delivery. Crisp footwork from ${striker}, though the fielder cuts it off cleanly on the bounce.`,
+    ];
+    return pickRandom(singleTemplates);
+  }
+
+  const dotTemplates = [
+    `No run. Tight channel outside off stump from ${bowler}, drawing ${striker} forward before nipping away just past the outside edge. Good carry through to the keeper.`,
+    `Dot ball. ${bowler} hits a hard length on off stump, and ${striker} gets right behind the line to dead-bat it back down the pitch. Building dot-ball pressure here.`,
+  ];
+  return pickRandom(dotTemplates);
+}
+
+async function computeStrikerStatsAfterBall(matchId, innings, striker, delivery) {
+  const prevBalls = await Ball.find({ matchId, innings, batter: striker })
+    .select('outcome runs')
+    .lean();
+  let runs = 0;
+  let balls = 0;
+  let fours = 0;
+  let sixes = 0;
+  for (const b of prevBalls) {
+    if (b.outcome !== 'WD') balls += 1;
+    if (b.outcome !== 'WD' && b.outcome !== 'NB') {
+      runs += b.runs || 0;
+      if (b.outcome === '4') fours += 1;
+      if (b.outcome === '6') sixes += 1;
+    }
+  }
+  if (delivery.outcome !== 'WD') balls += 1;
+  if (delivery.outcome !== 'WD' && delivery.outcome !== 'NB') {
+    runs += delivery.runs || 0;
+    if (delivery.outcome === '4') fours += 1;
+    if (delivery.outcome === '6') sixes += 1;
+  }
+  return { runs, balls, fours, sixes };
 }
 
 async function enrichBallCommentary({ match, ball }) {
@@ -511,11 +575,19 @@ async function tick() {
     const ballInOver = delivery.isLegal ? match.score.balls + 1 : match.score.balls;
     const bowler = getBowlerForOver(match, over);
 
+    let dismissalMode = '';
+    let dismissalFielder = '';
     let dismissalText = '';
     if (delivery.isWicket) {
-      const fielder = getFielderForTeam(match);
-      const modes = [`b ${bowler}`, `c ${fielder} b ${bowler}`, `lbw b ${bowler}`];
-      dismissalText = pickRandom(modes);
+      dismissalFielder = getFielderForTeam(match);
+      const modeChoices = [
+        { mode: 'bowled', text: `b ${bowler}` },
+        { mode: 'caught', text: `c ${dismissalFielder} b ${bowler}` },
+        { mode: 'lbw', text: `lbw b ${bowler}` },
+      ];
+      const chosen = pickRandom(modeChoices);
+      dismissalMode = chosen.mode;
+      dismissalText = chosen.text;
 
       const dismissed = Array.isArray(cs.dismissedIndices) ? [...cs.dismissedIndices] : [];
       if (!dismissed.includes(cs.strikerIdx)) {
@@ -523,6 +595,13 @@ async function tick() {
       }
       cs.dismissedIndices = dismissed;
     }
+
+    const batterStats = await computeStrikerStatsAfterBall(
+      MATCH_ID,
+      ballInnings,
+      striker,
+      delivery
+    );
 
     match.score.runs += delivery.runs;
     if (delivery.isWicket) {
@@ -574,7 +653,17 @@ async function tick() {
 
     finalizeOrAdvanceAfterBall(match, rules);
 
-    const commentary = pickRandom(COMMENTARY[delivery.outcome] || COMMENTARY['0']);
+    const commentary = buildRichDeliveryCommentary({
+      delivery,
+      striker,
+      nonStriker,
+      bowler,
+      fielder: dismissalFielder,
+      dismissalMode,
+      dismissalText,
+      batterStats,
+      match,
+    });
     const highlightTag =
       delivery.outcome === '4'
         ? 'four'
@@ -609,10 +698,6 @@ async function tick() {
 
     const matchObj = match.toObject();
     const ballObj = ball.toObject();
-
-    if (matchObj.status === 'completed' && matchObj.resultSummary) {
-      publishMatchReportArticle(matchObj);
-    }
 
     matchEvents.emit('ball', {
       match: matchObj,

@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { API_URL, getFormatBadgeClass } from '../config.js';
+import { TeamFlag } from './common/TeamFlag.jsx';
 
-export function SeriesView({ onSelectMatch }) {
+export function SeriesView({ onSelectMatch, onSelectSeries }) {
   const [series, setSeries] = useState([]);
   const [loading, setLoading] = useState(true);
 
@@ -43,43 +44,86 @@ export function SeriesView({ onSelectMatch }) {
       {series.map((tour) => (
         <section
           key={tour.seriesId}
-          className="rounded-lg bg-white border border-gray-200 p-4 shadow-sm"
+          className="rounded-lg border border-gray-200 bg-white shadow-sm overflow-hidden"
         >
-          <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <div className="px-4 py-3 bg-[#E8F5F1] border-b border-gray-200 flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h2 className="text-sm font-extrabold text-gray-900">{tour.name}</h2>
-              <p className="text-[11px] text-gray-500">
-                {tour.matchCount} match{tour.matchCount === 1 ? '' : 'es'} · Status:{' '}
-                <span className="font-semibold capitalize">{tour.status}</span>
+              <a
+                href={`/series/${encodeURIComponent(tour.seriesId)}`}
+                onClick={(e) => {
+                  if (onSelectSeries) {
+                    e.preventDefault();
+                    onSelectSeries(tour.seriesId, 'matches');
+                  }
+                }}
+                className="text-sm font-extrabold text-[#1D4ED8] hover:underline"
+              >
+                {tour.name}
+              </a>
+              <p className="text-[11px] text-gray-600 mt-0.5">
+                {tour.subtitle || `${tour.matches?.length || 0} Matches`}
+                {tour.dateRange ? ` • ${tour.dateRange}` : ''}
               </p>
             </div>
-            <span
-              className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${getFormatBadgeClass(
-                tour.format
-              )}`}
-            >
-              {tour.format}
-            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => onSelectSeries && onSelectSeries(tour.seriesId, 'points_table')}
+                className="rounded-full bg-white border border-gray-300 px-2.5 py-0.5 text-[10px] font-bold text-gray-700 hover:border-[#009270] hover:text-[#009270] transition"
+              >
+                Points Table
+              </button>
+              <button
+                type="button"
+                onClick={() => onSelectSeries && onSelectSeries(tour.seriesId, 'stats')}
+                className="rounded-full bg-white border border-gray-300 px-2.5 py-0.5 text-[10px] font-bold text-gray-700 hover:border-[#009270] hover:text-[#009270] transition"
+              >
+                Stats
+              </button>
+            </div>
           </div>
 
-          <div className="divide-y divide-gray-100 rounded-lg border border-gray-100 bg-gray-50">
-            {tour.matches.map((m) => (
+          <div className="divide-y divide-gray-100">
+            {(tour.matches || []).map((m) => (
               <button
                 key={m.matchId}
                 type="button"
-                onClick={() => onSelectMatch(m)}
-                className="w-full px-3 py-2.5 text-left hover:bg-emerald-50/60 transition flex items-center justify-between gap-2"
+                onClick={() => onSelectMatch && onSelectMatch(m, 'live')}
+                className="w-full text-left px-4 py-2.5 hover:bg-gray-50 flex flex-wrap items-center justify-between gap-2 transition"
               >
-                <div className="min-w-0">
-                  <p className="text-xs font-bold text-gray-800 truncate">{m.title}</p>
-                  <p className="text-[11px] text-gray-500 truncate">{m.venue}</p>
+                <div className="flex items-center gap-2 min-w-0">
+                  <span
+                    className={`px-1.5 py-0.5 rounded text-[9px] font-bold border shrink-0 ${getFormatBadgeClass(
+                      m.format || 'T20'
+                    )}`}
+                  >
+                    {m.format || 'T20'}
+                  </span>
+                  <span className="inline-flex items-center gap-1.5 text-xs font-bold text-gray-900 truncate">
+                    <TeamFlag team={m.teams?.home} />
+                    {m.teams?.home} vs <TeamFlag team={m.teams?.away} />
+                    {m.teams?.away}
+                  </span>
+                  <span className="text-[11px] text-gray-500 truncate hidden sm:inline">
+                    · {m.title}
+                  </span>
                 </div>
-                <span className="text-[11px] font-bold text-[#009270] shrink-0">
+                <span
+                  className={`text-[11px] font-semibold ${
+                    m.status === 'live'
+                      ? 'text-[#009270]'
+                      : m.status === 'completed'
+                      ? 'text-sky-700'
+                      : 'text-amber-700'
+                  }`}
+                >
                   {m.status === 'live'
-                    ? 'LIVE →'
+                    ? 'LIVE'
                     : m.status === 'completed'
-                    ? m.resultSummary || 'Result →'
-                    : 'Schedule →'}
+                    ? m.resultSummary || 'Completed'
+                    : new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(
+                        new Date(m.startTime)
+                      )}
                 </span>
               </button>
             ))}

@@ -36,12 +36,11 @@ export function Header({ status, onReconnect, onOpenAuth }) {
     <header className="bg-krik-green text-white shadow-sm">
       <div className="max-w-lg mx-auto px-3 sm:px-4 py-3 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
-          <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-white/15 text-xs font-extrabold tracking-tight">
-            KB
-          </span>
-          <h1 className="text-sm sm:text-base font-bold tracking-tight truncate">
-            Krikbuzz Live
-          </h1>
+          <img
+            src="/krikbuzz-logo.png"
+            alt="Krikbuzz Live"
+            className="h-7 w-auto object-contain"
+          />
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">

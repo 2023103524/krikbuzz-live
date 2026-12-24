@@ -283,6 +283,8 @@ export async function buildLiveScorecard(match) {
           const sq = squadMap.get(bw.name);
           return {
             ...bw,
+            noBalls: bw.noBalls ?? 0,
+            wides: bw.wides ?? 0,
             isImpactPlayer: bw.isImpactPlayer ?? Boolean(sq?.isImpactPlayer),
             isSubbedOut: bw.isSubbedOut ?? Boolean(sq?.isSubbedOut),
           };
@@ -395,12 +397,16 @@ export async function buildLiveScorecard(match) {
           legalBalls: 0,
           runs: 0,
           wickets: 0,
+          noBalls: 0,
+          wides: 0,
           isImpactPlayer: Boolean(bSq?.isImpactPlayer),
           isSubbedOut: Boolean(bSq?.isSubbedOut),
         });
       }
       const bowler = bowlersMap.get(ball.bowler);
       if (isLegal) bowler.legalBalls += 1;
+      if (isWide) bowler.wides += 1;
+      if (isNoBall) bowler.noBalls += 1;
       bowler.runs += ball.runs || 0;
       if (ball.isWicket) bowler.wickets += 1;
 
@@ -444,6 +450,8 @@ export async function buildLiveScorecard(match) {
         maidens: maidensByBowler.get(b.name) || 0,
         runs: b.runs,
         wickets: b.wickets,
+        noBalls: b.noBalls || 0,
+        wides: b.wides || 0,
         econ: totalOversFloat > 0 ? Number((b.runs / totalOversFloat).toFixed(2)) : 0,
         isImpactPlayer: b.isImpactPlayer,
         isSubbedOut: b.isSubbedOut,
@@ -624,6 +632,56 @@ function buildPartnershipsForInnings(match, inningsNum, innBalls) {
   return { innings: inningsNum, team, list };
 }
 
+function computeInningsWinProbability({
+  format = 'T20',
+  oversLimit = 20,
+  inningsNum = 1,
+  runs = 0,
+  wickets = 0,
+  legalBalls = 0,
+  target = null,
+}) {
+  const maxBalls = (oversLimit || (format === 'ODI' ? 50 : format === 'TEST' ? 450 : 20)) * 6;
+  const oversFloat = legalBalls / 6;
+  const curRR = oversFloat > 0 ? runs / oversFloat : 0;
+
+  // Chasing innings with an explicit target (2nd innings limited overs or 4th innings Test)
+  if (target && target > 0 && (inningsNum === 2 || (format === 'TEST' && inningsNum === 4))) {
+    const runsNeeded = target - runs;
+    const ballsRemaining = Math.max(0, maxBalls - legalBalls);
+    const wicketsInHand = Math.max(0, 10 - wickets);
+
+    if (runsNeeded <= 0) return 100;
+    if (wicketsInHand <= 0 || ballsRemaining <= 0) return 0;
+
+    // Impossible without multiple extras (e.g., 38 needed off 2 balls)
+    if (runsNeeded > ballsRemaining * 6) {
+      return Math.max(1, Math.min(3, Math.round((ballsRemaining / Math.max(1, runsNeeded)) * 12)));
+    }
+
+    const reqRR = runsNeeded / (ballsRemaining / 6);
+    const baselineRR = format === 'TEST' ? 3.5 : format === 'ODI' ? 6.0 : 8.5;
+    const effectiveRR = Math.max(curRR, baselineRR * 0.8);
+    const rrDiff = reqRR - effectiveRR;
+    const wicketBonus = (wicketsInHand - 5) * 4;
+    let chasePct = Math.round(55 - rrDiff * 7 + wicketBonus);
+
+    if (runsNeeded <= 6 && wicketsInHand >= 2 && ballsRemaining >= 6) {
+      chasePct = Math.max(chasePct, 85);
+    }
+    if (reqRR > 18 && ballsRemaining <= 18) {
+      chasePct = Math.min(chasePct, 12);
+    }
+
+    return Math.min(99, Math.max(1, chasePct));
+  }
+
+  // First innings / non-chase model
+  const parRR = format === 'TEST' ? 3.4 : format === 'ODI' ? 5.6 : 8.2;
+  const shift = Math.min(32, Math.max(-32, Math.round((curRR - parRR) * 4 - wickets * 4)));
+  return Math.min(88, Math.max(12, 50 + shift));
+}
+
 export async function buildMatchGraphs(
   match,
   { innings = 1, bowler = 'All', batter = 'All' } = {}
@@ -665,6 +723,13 @@ export async function buildMatchGraphs(
   const runRate = [];
   const winProbability = [];
   const partnerships = [];
+  const inningsTotals = new Map();
+
+  for (const s of match.inningsScores || []) {
+    if (s?.innings) inningsTotals.set(s.innings, s.runs || 0);
+  }
+
+  const oversLimit = match.oversLimit || (match.format === 'ODI' ? 50 : match.format === 'TEST' ? 90 : 20);
 
   for (let innNum = 1; innNum <= totalInningsCount; innNum += 1) {
     const innBalls =
@@ -679,19 +744,32 @@ export async function buildMatchGraphs(
     const overMap = new Map();
     for (const b of innBalls) {
       const ov = b.over + 1;
-      if (!overMap.has(ov)) overMap.set(ov, { over: ov, runs: 0, wickets: 0 });
+      if (!overMap.has(ov)) overMap.set(ov, { over: ov, runs: 0, wickets: 0, legalBalls: 0 });
       const entry = overMap.get(ov);
       entry.runs += b.runs || 0;
       if (b.isWicket) entry.wickets += 1;
+      if (b.outcome !== 'WD' && b.outcome !== 'NB') entry.legalBalls += 1;
     }
 
     const sortedOvers = Array.from(overMap.values()).sort((a, b) => a.over - b.over);
     let cumRuns = 0;
+    let cumWickets = 0;
+    let cumLegalBalls = 0;
+
+    const prevInnTarget =
+      innNum === 2 && inningsTotals.has(1)
+        ? inningsTotals.get(1) + 1
+        : innNum === match.innings && match.target
+        ? match.target
+        : null;
 
     for (const item of sortedOvers) {
       cumRuns += item.runs;
+      cumWickets += item.wickets;
+      cumLegalBalls += item.legalBalls;
       const isWicket = item.wickets > 0;
-      const rr = Number((cumRuns / item.over).toFixed(2));
+      const effectiveOvers = cumLegalBalls > 0 ? cumLegalBalls / 6 : item.over;
+      const rr = Number((cumRuns / effectiveOvers).toFixed(2));
       oversBar.push({
         over: item.over,
         innings: innNum,
@@ -714,8 +792,18 @@ export async function buildMatchGraphs(
         runRate: rr,
         isWicket,
       });
-      const shift = Math.min(38, Math.max(-38, Math.round((rr - 7.5) * 4 - item.wickets * 5)));
-      const homeWinPct = Math.min(96, Math.max(4, 50 + (innNum === 1 ? shift : -shift)));
+
+      const battingWinPct = computeInningsWinProbability({
+        format: match.format,
+        oversLimit,
+        inningsNum: innNum,
+        runs: cumRuns,
+        wickets: cumWickets,
+        legalBalls: cumLegalBalls,
+        target: prevInnTarget,
+      });
+      const battingIsHome = team === match.teams?.home;
+      const homeWinPct = battingIsHome ? battingWinPct : 100 - battingWinPct;
       winProbability.push({
         over: item.over,
         innings: innNum,
@@ -724,6 +812,10 @@ export async function buildMatchGraphs(
         awayWinPct: 100 - homeWinPct,
         isWicket,
       });
+    }
+
+    if (!inningsTotals.has(innNum)) {
+      inningsTotals.set(innNum, cumRuns);
     }
   }
 
@@ -751,15 +843,22 @@ export async function buildMatchGraphs(
   const selectedTeam =
     innings % 2 === 1 ? match.teams?.home || match.battingTeam : match.teams?.away || match.battingTeam;
   const selectedWorm = worm.filter((w) => w.innings === innings);
-  const selectedCumRuns =
-    selectedWorm.length > 0 ? selectedWorm[selectedWorm.length - 1].cumulativeRuns : 0;
+
+  const liveTotalRuns = allBalls.reduce((s, b) => s + (b.runs || 0), 0);
+  const liveTotalWkts = allBalls.filter((b) => b.isWicket).length;
+  const liveLegalBalls = allBalls.filter((b) => b.outcome !== 'WD' && b.outcome !== 'NB').length;
+  const useLiveSummary = allBalls.length > 0;
 
   return {
     summary: {
       team: selectedTeam,
-      runs: innScore?.runs ?? selectedCumRuns,
-      wickets: innScore?.wickets ?? 0,
-      overs: innScore ? `${innScore.overs}.${innScore.balls}` : `${selectedWorm.length}`,
+      runs: useLiveSummary ? liveTotalRuns : innScore?.runs ?? 0,
+      wickets: useLiveSummary ? liveTotalWkts : innScore?.wickets ?? 0,
+      overs: useLiveSummary
+        ? `${Math.floor(liveLegalBalls / 6)}.${liveLegalBalls % 6}`
+        : innScore
+        ? `${innScore.overs}.${innScore.balls}`
+        : '0.0',
     },
     ballMap,
     bowlers,
@@ -831,7 +930,7 @@ export async function buildHighlightsForInnings(match, { innings = 1, filter = '
         return b.highlightTag === 'other' || b.outcome === 'WD' || b.outcome === 'NB';
       case 'All':
       default:
-        return b.highlightTag !== 'none';
+        return !['none', 'other'].includes(b.highlightTag);
     }
   });
 
@@ -864,5 +963,163 @@ export async function buildFullCommentary(match, { innings = 1 } = {}) {
     playingXI: match.squads || { home: [], away: [] },
     captainQuotes: Array.isArray(match.captainQuotes) ? match.captainQuotes : [],
     balls: [...balls].sort((a, b) => b.seq - a.seq),
+  };
+}
+
+export async function buildLiveTabSummary(match) {
+  const currentInnings = match.innings || 1;
+  const [scorecard, allBalls] = await Promise.all([
+    buildLiveScorecard(match),
+    getBallsForMatchInnings(match, currentInnings),
+  ]);
+
+  const currentCard =
+    scorecard.find((c) => c.innings === currentInnings) || scorecard[scorecard.length - 1] || null;
+  const lastBall = allBalls.length > 0 ? allBalls[allBalls.length - 1] : null;
+
+  const strikerName =
+    Array.isArray(match.battingOrder) && typeof match.strikerIdx === 'number'
+      ? match.battingOrder[match.strikerIdx]
+      : lastBall?.batter || '';
+
+  const battingRows = currentCard?.batting || [];
+  const notOutBatters = battingRows.filter(
+    (b) => String(b.dismissal || '').toLowerCase() === 'not out'
+  );
+  const activeBatters = (notOutBatters.length > 0 ? notOutBatters : battingRows.slice(-2))
+    .slice(0, 2)
+    .map((b, idx) => ({
+      name: b.name,
+      runs: b.runs || 0,
+      balls: b.balls || 0,
+      fours: b.fours || 0,
+      sixes: b.sixes || 0,
+      sr: Number(b.sr || 0),
+      isStriker: strikerName ? b.name === strikerName : idx === 0,
+    }));
+
+  const bowlingRows = currentCard?.bowling || [];
+  const currentBowlerName = lastBall?.bowler || '';
+  const sortedBowlers = [...bowlingRows].sort((a, b) => {
+    if (a.name === currentBowlerName) return -1;
+    if (b.name === currentBowlerName) return 1;
+    return 0;
+  });
+  const activeBowlers = sortedBowlers.slice(0, 2).map((b, idx) => ({
+    name: b.name,
+    overs: b.overs || '0.0',
+    maidens: b.maidens || 0,
+    runs: b.runs || 0,
+    wickets: b.wickets || 0,
+    econ: Number(b.econ || 0),
+    isCurrent: currentBowlerName ? b.name === currentBowlerName : idx === 0,
+  }));
+
+  const partnershipGroup = buildPartnershipsForInnings(match, currentInnings, allBalls);
+  const pList = partnershipGroup?.list || [];
+  const latestPartnership = pList.length > 0 ? pList[pList.length - 1] : null;
+
+  let lastWicket = null;
+  for (let i = allBalls.length - 1; i >= 0; i -= 1) {
+    if (allBalls[i].isWicket) {
+      const wb = allBalls[i];
+      const dismissedRow = battingRows.find((r) => r.name === wb.batter);
+      lastWicket = {
+        batter: wb.batter,
+        runs: dismissedRow?.runs ?? 0,
+        balls: dismissedRow?.balls ?? 0,
+        dismissal: dismissedRow?.dismissal || `b ${wb.bowler}`,
+        over: `${wb.over}.${wb.ballInOver}`,
+        text: `${wb.batter} ${dismissedRow?.runs ?? 0}(${dismissedRow?.balls ?? 0})`,
+      };
+      break;
+    }
+  }
+
+  let l5Runs = 0;
+  let l5Wkts = 0;
+  let l5Legal = 0;
+  for (let i = allBalls.length - 1; i >= 0 && l5Legal < 30; i -= 1) {
+    const b = allBalls[i];
+    l5Runs += b.runs || 0;
+    if (b.isWicket) l5Wkts += 1;
+    if (b.outcome !== 'WD' && b.outcome !== 'NB') l5Legal += 1;
+  }
+
+  const oversLimit =
+    match.oversLimit || (match.format === 'ODI' ? 50 : match.format === 'TEST' ? 90 : 20);
+  const legalBalls = (match.score?.overs || 0) * 6 + (match.score?.balls || 0);
+  const isChase =
+    Boolean(match.target && match.target > 0) &&
+    (currentInnings === 2 || (match.format === 'TEST' && currentInnings === 4));
+
+  let chase = null;
+  if (isChase) {
+    const maxBalls = oversLimit * 6;
+    const runsNeeded = Math.max(0, match.target - (match.score?.runs || 0));
+    const ballsRemaining = Math.max(0, maxBalls - legalBalls);
+    const reqRate =
+      ballsRemaining > 0 && runsNeeded > 0
+        ? Number((runsNeeded / (ballsRemaining / 6)).toFixed(2))
+        : 0;
+    const chasingName = FULL_TEAM_NAMES[match.battingTeam] || match.battingTeam;
+    chase = {
+      target: match.target,
+      runsNeeded,
+      ballsRemaining,
+      reqRate,
+      equation:
+        runsNeeded === 0
+          ? `${chasingName} reached target ${match.target}`
+          : `${chasingName} need ${runsNeeded} ${runsNeeded === 1 ? 'run' : 'runs'} in ${ballsRemaining} ${
+              ballsRemaining === 1 ? 'ball' : 'balls'
+            }`,
+    };
+  }
+
+  const battingWinPct = computeInningsWinProbability({
+    format: match.format,
+    oversLimit,
+    inningsNum: currentInnings,
+    runs: match.score?.runs || 0,
+    wickets: match.score?.wickets || 0,
+    legalBalls,
+    target: match.target,
+  });
+  const homeTeam = match.teams?.home || match.battingTeam;
+  const awayTeam = match.teams?.away || '';
+  const battingIsHome = match.battingTeam === homeTeam;
+  const homeWinPct = battingIsHome ? battingWinPct : 100 - battingWinPct;
+
+  return {
+    matchId: match.matchId,
+    innings: currentInnings,
+    inningsScores: match.inningsScores || [],
+    activeBatters,
+    activeBowlers,
+    partnership: latestPartnership
+      ? {
+          runs: latestPartnership.runs,
+          balls: latestPartnership.balls,
+          batter1: latestPartnership.batter1,
+          batter2: latestPartnership.batter2,
+        }
+      : null,
+    lastWicket,
+    last5Overs: {
+      runs: l5Runs,
+      wickets: l5Wkts,
+      overs: `${Math.floor(l5Legal / 6)}.${l5Legal % 6}`,
+    },
+    toss: match.toss?.winner
+      ? `${match.toss.winner} (${match.toss.decision || 'Bowling'})`
+      : `${FULL_TEAM_NAMES[match.battingTeam] || match.battingTeam} (Batting)`,
+    chase,
+    winProbability: {
+      homeTeam,
+      awayTeam,
+      homeWinPct,
+      awayWinPct: 100 - homeWinPct,
+    },
   };
 }

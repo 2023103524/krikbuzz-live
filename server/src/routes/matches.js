@@ -6,6 +6,7 @@ import { switchDemoFormat } from '../services/ballSimulator.js';
 import {
   buildAvatarLookup,
   buildLiveScorecard,
+  buildLiveTabSummary,
   buildOversSummary,
   buildMatchGraphs,
   buildHighlightsForInnings,
@@ -146,6 +147,22 @@ router.get('/:matchId/scorecard', async (req, res) => {
     });
   } catch (_err) {
     return res.status(500).json({ error: 'Failed to load scorecard' });
+  }
+});
+
+router.get('/:matchId/live-summary', async (req, res) => {
+  try {
+    const match = await Match.findOne({ matchId: req.params.matchId }).select('-__v').lean();
+    if (!match) {
+      return res.status(404).json({ error: 'Match not found' });
+    }
+    const summary = await buildLiveTabSummary(match);
+    return res.status(200).json({
+      matchId: match.matchId,
+      ...summary,
+    });
+  } catch (_err) {
+    return res.status(500).json({ error: 'Failed to load live summary' });
   }
 });
 

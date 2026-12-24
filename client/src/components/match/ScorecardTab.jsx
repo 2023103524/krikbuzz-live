@@ -185,7 +185,13 @@ export function ScorecardTab({ match, lastSeq, onPlayerClick }) {
         <div className="px-3 py-2 border-b border-gray-200 flex flex-wrap items-center justify-between gap-2 text-xs bg-white">
           <span className="font-bold text-gray-900">Total</span>
           <span className="font-bold text-gray-900 tabular-nums">
-            {activeInnings.total}-{activeInnings.wickets} ({activeInnings.overs} Overs)
+            {activeInnings.total}-{activeInnings.wickets} ({activeInnings.overs} Overs, RR:{' '}
+            {(() => {
+              const parts = String(activeInnings.overs || '0').split('.');
+              const ov = Number(parts[0] || 0) + Number(parts[1] || 0) / 6;
+              return ov > 0 ? ((activeInnings.total || 0) / ov).toFixed(2) : '0.00';
+            })()}
+            )
           </span>
         </div>
 
@@ -226,6 +232,8 @@ export function ScorecardTab({ match, lastSeq, onPlayerClick }) {
                 <th className="py-2 px-2 text-right">M</th>
                 <th className="py-2 px-2 text-right">R</th>
                 <th className="py-2 px-2 text-right">W</th>
+                <th className="py-2 px-2 text-right">NB</th>
+                <th className="py-2 px-2 text-right">WD</th>
                 <th className="py-2 px-3 text-right">ECON</th>
               </tr>
             </thead>
@@ -256,6 +264,12 @@ export function ScorecardTab({ match, lastSeq, onPlayerClick }) {
                   <td className="py-2 px-2 text-right tabular-nums">{bw.runs}</td>
                   <td className="py-2 px-2 text-right font-bold text-[#009270] tabular-nums">
                     {bw.wickets}
+                  </td>
+                  <td className="py-2 px-2 text-right text-gray-500 tabular-nums">
+                    {bw.noBalls ?? 0}
+                  </td>
+                  <td className="py-2 px-2 text-right text-gray-500 tabular-nums">
+                    {bw.wides ?? 0}
                   </td>
                   <td className="py-2 px-3 text-right text-gray-600 tabular-nums">
                     {Number(bw.econ || 0).toFixed(2)}

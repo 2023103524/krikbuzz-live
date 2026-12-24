@@ -154,7 +154,15 @@ export function UpcomingMatches({
                 {getFullTeamName(match.teams?.away)}
               </span>
             </div>
-            <p className="text-xs text-gray-500">{match.title} • {match.venue}</p>
+            <p className="text-xs text-gray-500">
+              {match.title} • {match.venue}
+              {match.series && (
+                <>
+                  {' · '}
+                  <span className="text-[#1D4ED8] font-medium">{match.series}</span>
+                </>
+              )}
+            </p>
 
             <div className="mt-3 pt-2.5 border-t border-gray-100 flex items-center justify-between gap-2">
               <span className="text-xs font-medium text-gray-700">

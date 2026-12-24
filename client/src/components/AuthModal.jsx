@@ -69,9 +69,18 @@ export function AuthModal({ isOpen, onClose, initialMode = 'login' }) {
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between mb-4">
-          <h2 id="auth-modal-title" className="text-base font-bold text-gray-900">
-            {mode === 'login' ? 'Sign in to Krikbuzz Live' : 'Create Fan Account'}
-          </h2>
+          <div className="flex items-center gap-2.5">
+            <span className="inline-flex items-center rounded-md bg-[#009270] px-2.5 py-1">
+              <img
+                src="/krikbuzz-logo.png"
+                alt="Krikbuzz Live"
+                className="h-5 w-auto object-contain"
+              />
+            </span>
+            <h2 id="auth-modal-title" className="text-sm font-bold text-gray-900">
+              {mode === 'login' ? 'Sign In' : 'Create Account'}
+            </h2>
+          </div>
           <button
             type="button"
             onClick={onClose}

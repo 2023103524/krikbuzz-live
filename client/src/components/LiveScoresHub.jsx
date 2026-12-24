@@ -81,6 +81,7 @@ export function LiveScoresHub({
   onSelectMatch,
   onSelectVideo,
   onNavigateSection,
+  onSelectTeam,
 }) {
   const [subTab, setSubTab] = useState('current');
   const [statusTab, setStatusTab] = useState('live');
@@ -381,7 +382,13 @@ export function LiveScoresHub({
             </div>
           )}
 
-          {subTab === 'teams' && <TeamsView onNavigateSection={onNavigateSection} />}
+          {subTab === 'teams' && (
+            <TeamsView
+              hideSidebar
+              onSelectTeam={onSelectTeam}
+              onNavigateSection={onNavigateSection}
+            />
+          )}
 
           {subTab === 'archive' && (
             <CompletedMatches

@@ -49,17 +49,35 @@ export function MatchDetailPage({
   isReminderSet,
   onToggleReminder,
   onNavigateSection,
+  onSelectSeries,
   onPlayerClick,
+  initialInteractiveMode = 'feed',
 }) {
   const [squads, setSquads] = useState({ home: [], away: [] });
   const [matchNews, setMatchNews] = useState([]);
-  const [liveInteractiveMode, setLiveInteractiveMode] = useState('feed');
+  const [liveInteractiveMode, setLiveInteractiveMode] = useState(initialInteractiveMode);
+  const [liveSummary, setLiveSummary] = useState(null);
 
   const isDemo = match?.matchId === 'demo';
 
   useEffect(() => {
+    if (initialInteractiveMode) {
+      setLiveInteractiveMode(initialInteractiveMode);
+    }
+  }, [initialInteractiveMode]);
+
+  useEffect(() => {
     if (!match) return;
     let cancelled = false;
+
+    if (activeTab === 'live' || activeTab === 'forecast') {
+      fetch(`${API_URL}/api/matches/${encodeURIComponent(match.matchId)}/live-summary`)
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data) => {
+          if (!cancelled && data) setLiveSummary(data);
+        })
+        .catch(() => {});
+    }
 
     if (activeTab === 'squads') {
       fetch(`${API_URL}/api/matches/${encodeURIComponent(match.matchId)}/squads`)
@@ -90,13 +108,20 @@ export function MatchDetailPage({
     return () => {
       cancelled = true;
     };
-  }, [activeTab, match]);
+  }, [activeTab, match?.matchId, lastSeq]);
 
   if (!match) {
     return (
       <div className="max-w-[980px] mx-auto px-2 sm:px-3 py-4">
-        <div className="rounded-lg bg-white border border-gray-200 p-8 text-center text-xs text-gray-500">
-          Loading match centre...
+        <div className="rounded-lg bg-white border border-gray-200 p-8 text-center flex flex-col items-center gap-2 text-xs text-gray-500">
+          <span className="inline-flex items-center rounded-md bg-[#009270] px-2.5 py-1">
+            <img
+              src="/krikbuzz-logo.png"
+              alt="Krikbuzz Live"
+              className="h-5 w-auto object-contain"
+            />
+          </span>
+          <span>Loading match centre...</span>
         </div>
       </div>
     );
@@ -114,7 +139,7 @@ export function MatchDetailPage({
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
         {/* Left / Main Column */}
         <div className="lg:col-span-8 rounded-lg border border-gray-200 bg-white shadow-sm overflow-hidden">
-          <MatchHeader match={match} />
+          <MatchHeader match={match} activeTab={activeTab} onSelectSeries={onSelectSeries} />
           <MatchSubTabs activeTab={activeTab} onTabChange={onTabChange} />
 
           {/* TAB: INFO */}
@@ -123,7 +148,17 @@ export function MatchDetailPage({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="rounded-lg bg-gray-50 border border-gray-200 p-3">
                   <p className="text-[11px] font-bold uppercase text-gray-400">Series</p>
-                  <p className="font-bold text-gray-900 mt-0.5">{match.series || match.title}</p>
+                  {onSelectSeries ? (
+                    <button
+                      type="button"
+                      onClick={() => onSelectSeries(match.series || match.title)}
+                      className="font-bold text-[#1D4ED8] hover:underline mt-0.5 text-left"
+                    >
+                      {match.series || match.title}
+                    </button>
+                  ) : (
+                    <p className="font-bold text-gray-900 mt-0.5">{match.series || match.title}</p>
+                  )}
                 </div>
                 <div className="rounded-lg bg-gray-50 border border-gray-200 p-3">
                   <p className="text-[11px] font-bold uppercase text-gray-400">Format &amp; Status</p>
@@ -190,13 +225,20 @@ export function MatchDetailPage({
                     : 'Match Yet to Start'}
                 </p>
 
-                <span
-                  className={`px-2 py-0.5 rounded text-[10px] font-bold border shrink-0 ${getFormatBadgeClass(
-                    match.format || 'T20'
-                  )}`}
-                >
-                  {match.format || 'T20'}
-                </span>
+                <div className="flex items-center gap-2.5">
+                  {match.status === 'live' && liveSummary?.chase && (
+                    <span className="text-[11px] font-bold text-gray-600 tabular-nums">
+                      TAR: {liveSummary.chase.target} · REQ: {liveSummary.chase.reqRate}
+                    </span>
+                  )}
+                  <span
+                    className={`px-2 py-0.5 rounded text-[10px] font-bold border shrink-0 ${getFormatBadgeClass(
+                      match.format || 'T20'
+                    )}`}
+                  >
+                    {match.format || 'T20'}
+                  </span>
+                </div>
               </div>
 
               {/* Big Stacked Team Scores */}
@@ -226,9 +268,16 @@ export function MatchDetailPage({
                   <div className="flex items-center justify-between gap-3 pt-1">
                     <div className="flex items-center gap-2.5">
                       <TeamFlag team={match.battingTeam} />
-                      <span className="text-base font-extrabold text-gray-900">
-                        {getFullTeamName(match.battingTeam)}
-                      </span>
+                      <div>
+                        <span className="text-base font-extrabold text-gray-900">
+                          {getFullTeamName(match.battingTeam)}
+                        </span>
+                        {liveSummary?.chase?.equation && (
+                          <p className="text-[11px] font-semibold text-[#009270]">
+                            {liveSummary.chase.equation}
+                          </p>
+                        )}
+                      </div>
                     </div>
                     <div className="text-right">
                       <span className="text-2xl sm:text-3xl font-black text-gray-900 tabular-nums">
@@ -240,8 +289,20 @@ export function MatchDetailPage({
                       </span>
                       <p className="text-[11px] font-semibold text-gray-500 tabular-nums">
                         CRR: {calculateCrr(match.score)}
+                        {liveSummary?.chase ? ` · REQ: ${liveSummary.chase.reqRate}` : ''}
                       </p>
                     </div>
+                  </div>
+                )}
+
+                {match.status === 'completed' && match.resultSummary && (
+                  <div className="pt-2 border-t border-gray-200 flex items-center justify-between gap-2">
+                    <span className="text-xs font-extrabold text-sky-700">
+                      {match.resultSummary}
+                    </span>
+                    <span className="text-[10px] font-bold uppercase tracking-wide text-gray-400">
+                      Final Result
+                    </span>
                   </div>
                 )}
 
@@ -272,6 +333,168 @@ export function MatchDetailPage({
                   </div>
                 )}
               </div>
+
+              {/* Cricbuzz-style Live Mini-Scorecard (Win Probability, Batters, Bowlers, Key Stats) */}
+              {match.status === 'live' && liveSummary && (
+                <div className="rounded-xl border border-gray-200 bg-white overflow-hidden">
+                  {/* Key Stats + Win Probability Bar */}
+                  <div className="px-3.5 py-2.5 bg-gray-50 border-b border-gray-200 space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-[11px] text-gray-600">
+                      {liveSummary.partnership && (
+                        <span>
+                          <strong className="text-gray-800">P&apos;SHIP:</strong>{' '}
+                          {liveSummary.partnership.runs}({liveSummary.partnership.balls})
+                        </span>
+                      )}
+                      {liveSummary.lastWicket && (
+                        <span>
+                          <strong className="text-gray-800">LAST WKT:</strong>{' '}
+                          {liveSummary.lastWicket.text}
+                        </span>
+                      )}
+                      {liveSummary.last5Overs && (
+                        <span>
+                          <strong className="text-gray-800">LAST 5 OV:</strong>{' '}
+                          {liveSummary.last5Overs.runs}/{liveSummary.last5Overs.wickets}
+                        </span>
+                      )}
+                      {liveSummary.toss && (
+                        <span>
+                          <strong className="text-gray-800">TOSS:</strong> {liveSummary.toss}
+                        </span>
+                      )}
+                    </div>
+
+                    {liveSummary.winProbability && (
+                      <div className="flex items-center gap-2 text-[11px]">
+                        <span className="font-extrabold text-gray-800 shrink-0">
+                          {liveSummary.winProbability.homeTeam}{' '}
+                          {liveSummary.winProbability.homeWinPct}%
+                        </span>
+                        <div className="flex-1 h-2 rounded-full bg-gray-200 overflow-hidden flex">
+                          <div
+                            className="bg-sky-600 transition-all duration-500"
+                            style={{ width: `${liveSummary.winProbability.homeWinPct}%` }}
+                          />
+                          <div
+                            className="bg-amber-500 transition-all duration-500"
+                            style={{ width: `${liveSummary.winProbability.awayWinPct}%` }}
+                          />
+                        </div>
+                        <span className="font-extrabold text-gray-800 shrink-0">
+                          {liveSummary.winProbability.awayWinPct}%{' '}
+                          {liveSummary.winProbability.awayTeam}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => onTabChange('graphs')}
+                          className="text-[11px] font-bold text-[#1D4ED8] hover:underline shrink-0"
+                        >
+                          More
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Active Batter & Bowler Tables */}
+                  {(liveSummary.activeBatters?.length > 0 ||
+                    liveSummary.activeBowlers?.length > 0) && (
+                    <div className="overflow-x-auto text-[12px]">
+                      {liveSummary.activeBatters?.length > 0 && (
+                        <table className="w-full text-left border-collapse">
+                          <thead>
+                            <tr className="bg-gray-50/70 text-[11px] text-gray-500 border-b border-gray-200">
+                              <th className="py-1.5 px-3 font-semibold">Batter</th>
+                              <th className="py-1.5 px-2 text-right font-semibold">R</th>
+                              <th className="py-1.5 px-2 text-right font-semibold">B</th>
+                              <th className="py-1.5 px-2 text-right font-semibold">4s</th>
+                              <th className="py-1.5 px-2 text-right font-semibold">6s</th>
+                              <th className="py-1.5 px-3 text-right font-semibold">SR</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-gray-100">
+                            {liveSummary.activeBatters.map((b) => (
+                              <tr key={b.name}>
+                                <td className="py-2 px-3">
+                                  <button
+                                    type="button"
+                                    onClick={(e) => onPlayerClick && onPlayerClick(b.name, e, 'Batter')}
+                                    className="font-bold text-[#1D4ED8] hover:underline text-left cursor-pointer"
+                                  >
+                                    {b.name}
+                                    {b.isStriker ? ' *' : ''}
+                                  </button>
+                                </td>
+                                <td className="py-2 px-2 text-right font-bold text-gray-900 tabular-nums">
+                                  {b.runs}
+                                </td>
+                                <td className="py-2 px-2 text-right text-gray-600 tabular-nums">
+                                  {b.balls}
+                                </td>
+                                <td className="py-2 px-2 text-right text-gray-600 tabular-nums">
+                                  {b.fours}
+                                </td>
+                                <td className="py-2 px-2 text-right text-gray-600 tabular-nums">
+                                  {b.sixes}
+                                </td>
+                                <td className="py-2 px-3 text-right text-gray-700 tabular-nums">
+                                  {Number(b.sr || 0).toFixed(2)}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      )}
+
+                      {liveSummary.activeBowlers?.length > 0 && (
+                        <table className="w-full text-left border-collapse border-t border-gray-200">
+                          <thead>
+                            <tr className="bg-gray-50/70 text-[11px] text-gray-500 border-b border-gray-200">
+                              <th className="py-1.5 px-3 font-semibold">Bowler</th>
+                              <th className="py-1.5 px-2 text-right font-semibold">O</th>
+                              <th className="py-1.5 px-2 text-right font-semibold">M</th>
+                              <th className="py-1.5 px-2 text-right font-semibold">R</th>
+                              <th className="py-1.5 px-2 text-right font-semibold">W</th>
+                              <th className="py-1.5 px-3 text-right font-semibold">ECO</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-gray-100">
+                            {liveSummary.activeBowlers.map((bw) => (
+                              <tr key={bw.name}>
+                                <td className="py-2 px-3">
+                                  <button
+                                    type="button"
+                                    onClick={(e) => onPlayerClick && onPlayerClick(bw.name, e, 'Bowler')}
+                                    className="font-bold text-[#1D4ED8] hover:underline text-left cursor-pointer"
+                                  >
+                                    {bw.name}
+                                    {bw.isCurrent ? ' *' : ''}
+                                  </button>
+                                </td>
+                                <td className="py-2 px-2 text-right text-gray-700 tabular-nums">
+                                  {bw.overs}
+                                </td>
+                                <td className="py-2 px-2 text-right text-gray-600 tabular-nums">
+                                  {bw.maidens}
+                                </td>
+                                <td className="py-2 px-2 text-right text-gray-700 tabular-nums">
+                                  {bw.runs}
+                                </td>
+                                <td className="py-2 px-2 text-right font-bold text-gray-900 tabular-nums">
+                                  {bw.wickets}
+                                </td>
+                                <td className="py-2 px-3 text-right text-gray-700 tabular-nums">
+                                  {Number(bw.econ || 0).toFixed(2)}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
 
               {match.status === 'completed' && match.playerOfTheMatch?.name && (
                 <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-3 flex items-center justify-between gap-3">
@@ -320,17 +543,20 @@ export function MatchDetailPage({
                 </button>
                 <button
                   type="button"
-                  onClick={() => onNavigateSection('series')}
+                  onClick={() => {
+                    if (onSelectSeries) {
+                      onSelectSeries(match.series || match.title, 'stats');
+                    } else {
+                      onNavigateSection('series');
+                    }
+                  }}
                   className="rounded-full border border-gray-300 bg-white hover:border-[#009270] hover:text-[#009270] px-3 py-1 text-xs font-bold text-gray-700 transition"
                 >
                   Series Stats
                 </button>
                 <button
                   type="button"
-                  onClick={() => {
-                    if (isDemo) setLiveInteractiveMode('predictions');
-                    else onTabChange('scorecard');
-                  }}
+                  onClick={() => onTabChange('forecast')}
                   className="rounded-full border border-gray-300 bg-white hover:border-[#009270] hover:text-[#009270] px-3 py-1 text-xs font-bold text-gray-700 transition"
                 >
                   Forecast
@@ -454,6 +680,128 @@ export function MatchDetailPage({
                   {liveInteractiveMode === 'ai' && <AskPanel matchId={match.matchId} />}
                 </div>
               )}
+            </div>
+          )}
+
+          {/* TAB: FORECAST */}
+          {activeTab === 'forecast' && (
+            <div className="p-4 space-y-4">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-sm font-extrabold text-gray-900">
+                    Match Forecast &amp; Win Probability
+                  </h2>
+                  <p className="text-[11px] text-gray-500">
+                    Live win likelihood, run-rate projection, and key momentum indicators.
+                  </p>
+                </div>
+                <span
+                  className={`px-2 py-0.5 rounded text-[10px] font-bold border ${getFormatBadgeClass(
+                    match.format || 'T20'
+                  )}`}
+                >
+                  {match.format || 'T20'}
+                </span>
+              </div>
+
+              {liveSummary?.winProbability ? (
+                <div className="rounded-xl border border-gray-200 bg-gray-50 p-4 space-y-3">
+                  <div className="flex items-center justify-between text-xs font-extrabold text-gray-900">
+                    <div className="flex items-center gap-2">
+                      <TeamFlag team={liveSummary.winProbability.homeTeam} />
+                      <span>
+                        {getFullTeamName(liveSummary.winProbability.homeTeam)} ·{' '}
+                        {liveSummary.winProbability.homeWinPct}%
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <span>
+                        {liveSummary.winProbability.awayWinPct}% ·{' '}
+                        {getFullTeamName(liveSummary.winProbability.awayTeam)}
+                      </span>
+                      <TeamFlag team={liveSummary.winProbability.awayTeam} />
+                    </div>
+                  </div>
+                  <div className="h-3 rounded-full bg-gray-200 overflow-hidden flex">
+                    <div
+                      className="bg-sky-600 transition-all duration-500"
+                      style={{ width: `${liveSummary.winProbability.homeWinPct}%` }}
+                    />
+                    <div
+                      className="bg-amber-500 transition-all duration-500"
+                      style={{ width: `${liveSummary.winProbability.awayWinPct}%` }}
+                    />
+                  </div>
+                  {liveSummary.chase?.equation && (
+                    <p className="text-xs font-bold text-[#009270]">
+                      {liveSummary.chase.equation} (REQ: {liveSummary.chase.reqRate})
+                    </p>
+                  )}
+                </div>
+              ) : (
+                <div className="rounded-xl border border-gray-200 bg-gray-50 p-4 text-xs text-gray-600">
+                  {match.status === 'completed'
+                    ? match.resultSummary || 'Match completed.'
+                    : 'Pre-match forecast balanced at 50% - 50% ahead of play.'}
+                </div>
+              )}
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+                <div className="rounded-lg border border-gray-200 bg-white p-3">
+                  <p className="text-[10px] font-bold uppercase text-gray-400">Current RR</p>
+                  <p className="text-base font-black text-gray-900 mt-0.5 tabular-nums">
+                    {calculateCrr(match.score)}
+                  </p>
+                </div>
+                <div className="rounded-lg border border-gray-200 bg-white p-3">
+                  <p className="text-[10px] font-bold uppercase text-gray-400">
+                    {liveSummary?.chase ? 'Required RR' : 'Projected Score'}
+                  </p>
+                  <p className="text-base font-black text-[#009270] mt-0.5 tabular-nums">
+                    {liveSummary?.chase
+                      ? liveSummary.chase.reqRate
+                      : match.oversLimit
+                      ? Math.round(Number(calculateCrr(match.score)) * match.oversLimit)
+                      : '—'}
+                  </p>
+                </div>
+                <div className="rounded-lg border border-gray-200 bg-white p-3">
+                  <p className="text-[10px] font-bold uppercase text-gray-400">Last 5 Overs</p>
+                  <p className="text-base font-black text-gray-900 mt-0.5 tabular-nums">
+                    {liveSummary?.last5Overs
+                      ? `${liveSummary.last5Overs.runs}/${liveSummary.last5Overs.wickets}`
+                      : '—'}
+                  </p>
+                </div>
+                <div className="rounded-lg border border-gray-200 bg-white p-3">
+                  <p className="text-[10px] font-bold uppercase text-gray-400">Partnership</p>
+                  <p className="text-base font-black text-gray-900 mt-0.5 tabular-nums">
+                    {liveSummary?.partnership
+                      ? `${liveSummary.partnership.runs} (${liveSummary.partnership.balls})`
+                      : '—'}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => onTabChange('graphs')}
+                  className="rounded-full bg-[#009270] hover:bg-[#007a5e] text-white px-4 py-1.5 text-xs font-bold transition"
+                >
+                  Open Win Probability &amp; Graphs
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (isDemo) setLiveInteractiveMode('predictions');
+                    onTabChange('live');
+                  }}
+                  className="rounded-full border border-gray-300 bg-white hover:border-[#009270] hover:text-[#009270] px-4 py-1.5 text-xs font-bold text-gray-700 transition"
+                >
+                  {isDemo ? 'Predict Next Ball' : 'Back to Live'}
+                </button>
+              </div>
             </div>
           )}
 

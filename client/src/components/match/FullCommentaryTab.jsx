@@ -127,11 +127,23 @@ export function FullCommentaryTab({ match, liveBalls, isLoadingBalls, lastUpdate
                 </div>
                 <div className="px-3.5 py-2.5 grid grid-cols-3 gap-2">
                   <dt className="font-bold text-gray-500">Date</dt>
-                  <dd className="col-span-2 text-gray-800">{payload?.matchInfo?.date}</dd>
+                  <dd className="col-span-2 text-gray-800">
+                    {match.startTime
+                      ? new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(
+                          new Date(match.startTime)
+                        )
+                      : payload?.matchInfo?.date}
+                  </dd>
                 </div>
                 <div className="px-3.5 py-2.5 grid grid-cols-3 gap-2">
                   <dt className="font-bold text-gray-500">Time</dt>
-                  <dd className="col-span-2 text-gray-800">{payload?.matchInfo?.time}</dd>
+                  <dd className="col-span-2 text-gray-800">
+                    {match.startTime
+                      ? `${new Intl.DateTimeFormat(undefined, { timeStyle: 'short' }).format(
+                          new Date(match.startTime)
+                        )} Local`
+                      : payload?.matchInfo?.time}
+                  </dd>
                 </div>
                 <div className="px-3.5 py-2.5 grid grid-cols-3 gap-2">
                   <dt className="font-bold text-gray-500">Venue</dt>

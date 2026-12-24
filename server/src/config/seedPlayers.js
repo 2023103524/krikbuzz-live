@@ -138,7 +138,16 @@ function buildCareerForPlayer(role, seedNum) {
     const balls = Math.max(10, Math.round((runs / srBase) * 100));
     const avg = Number((runs / Math.max(1, inn - Math.round(inn * 0.14))).toFixed(2));
     const sr = Number(((runs / balls) * 100).toFixed(2));
-    const hs = Math.round((45 + (seedNum % 95)) * (batScale < 0.4 ? 0.5 : 1));
+    const hundreds = batScale > 0.5 ? Math.floor(runs / 950) : 0;
+    const fifties = Math.max(isBowler ? 0 : 2, Math.floor(runs / 260));
+    const minHs =
+      hundreds > 0
+        ? 104 + (seedNum % 72)
+        : fifties > 0
+        ? 54 + (seedNum % 38)
+        : 22 + (seedNum % 24);
+    const rawHs = Math.round((45 + (seedNum % 95)) * (batScale < 0.4 ? 0.5 : 1));
+    const hs = Math.min(runs, Math.max(minHs, rawHs));
     return {
       matches: m,
       innings: inn,
@@ -147,8 +156,8 @@ function buildCareerForPlayer(role, seedNum) {
       avg,
       balls,
       sr,
-      hundreds: batScale > 0.5 ? Math.floor(runs / 950) : 0,
-      fifties: Math.max(isBowler ? 0 : 2, Math.floor(runs / 260)),
+      hundreds,
+      fifties,
       fours: Math.round(runs * 0.095),
       sixes: Math.round(runs * (srBase > 110 ? 0.042 : 0.015)),
     };
@@ -159,15 +168,27 @@ function buildCareerForPlayer(role, seedNum) {
     const wickets = Math.round(inn * (1.1 + (seedNum % 7) * 0.14) * bowlScale);
     const runs = Math.max(wickets * 18, Math.round(wickets * (21 + (seedNum % 10))));
     const balls = Math.max(wickets * 14, Math.round((runs / econBase) * 6));
+    const bestWkts =
+      wickets > 0
+        ? Math.min(
+            wickets,
+            isBowler
+              ? Math.min(7, 3 + (seedNum % 4))
+              : isAllrounder
+              ? Math.min(5, 2 + (seedNum % 3))
+              : Math.min(2, wickets)
+          )
+        : 0;
+    const bestRuns = bestWkts > 0 ? Math.min(runs, bestWkts * 9 + (seedNum % 18)) : 0;
     return {
       matches: m,
       innings: inn,
       wickets,
-      bestFigures: wickets > 0 ? `${Math.min(6, 2 + (seedNum % 4))}/${18 + (seedNum % 22)}` : '-',
+      bestFigures: bestWkts > 0 ? `${bestWkts}/${bestRuns}` : '-',
       avg: wickets > 0 ? Number((runs / wickets).toFixed(2)) : 0,
       econ: balls > 0 ? Number((runs / (balls / 6)).toFixed(2)) : 0,
       sr: wickets > 0 ? Number((balls / wickets).toFixed(2)) : 0,
-      fiveWickets: bowlScale > 0.5 ? Math.floor(wickets / 45) : 0,
+      fiveWickets: bowlScale > 0.5 && bestWkts >= 5 ? Math.max(1, Math.floor(wickets / 45)) : 0,
     };
   };
 
@@ -209,6 +230,10 @@ export async function ensurePlayers() {
     const isBowl = role === 'Bowler' || role === 'Bowling Allrounder';
     const isAR = role.includes('Allrounder');
 
+    const cleanTeams = Array.from(
+      new Set([country, franchise && franchise !== teamCode ? franchise : ''].filter(Boolean))
+    );
+
     const doc = {
       playerId,
       name,
@@ -222,7 +247,6 @@ export async function ensurePlayers() {
       born,
       birthPlace,
       bio: `${name} is a prominent ${country} ${role.toLowerCase()} known for high-impact performances across Test, ODI, and T20 cricket.`,
-      teams: Array.from(new Set([country, teamCode, franchise].filter(Boolean))),
       iccRankings: {
         batting: {
           test: isBat ? 4 + ((idx * 3) % 35) : null,
@@ -240,7 +264,6 @@ export async function ensurePlayers() {
           t20: isAR ? 1 + ((idx * 2) % 14) : null,
         },
       },
-      careerStats,
       recentMatches: [
         {
           matchId: 'completed-t20-1',
@@ -292,7 +315,7 @@ export async function ensurePlayers() {
     return Player.findOneAndUpdate(
       { playerId },
       {
-        $set: { avatarUrl },
+        $set: { avatarUrl, careerStats, teams: cleanTeams },
         $setOnInsert: doc,
       },
       { upsert: true }

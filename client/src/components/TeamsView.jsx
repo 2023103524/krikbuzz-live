@@ -1,13 +1,30 @@
-import { useEffect, useState } from 'react';
-import { API_URL, getTeamBadgeColor } from '../config.js';
+import { useEffect, useMemo, useState } from 'react';
+import { API_URL } from '../config.js';
+import { TeamFlag } from './common/TeamFlag.jsx';
+import { LatestNewsSidebar } from './match/LatestNewsSidebar.jsx';
 
-export function TeamsView({ initialGender = 'All', onNavigateSection }) {
-  const [gender, setGender] = useState(initialGender);
+const TEAM_CATEGORIES = ['International', 'Domestic', 'League', 'Women'];
+
+export function TeamsView({
+  initialGender = 'All',
+  onSelectTeam,
+  onSelectArticle,
+  onNavigateSection,
+  hideSidebar = false,
+}) {
+  const [activeCategory, setActiveCategory] = useState(
+    initialGender === 'Women' ? 'Women' : 'International'
+  );
+  const [searchQuery, setSearchQuery] = useState('');
   const [teams, setTeams] = useState([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    setGender(initialGender);
+    if (initialGender === 'Women') {
+      setActiveCategory('Women');
+    } else if (initialGender === 'Men') {
+      setActiveCategory('International');
+    }
   }, [initialGender]);
 
   useEffect(() => {
@@ -30,105 +47,183 @@ export function TeamsView({ initialGender = 'All', onNavigateSection }) {
     };
   }, []);
 
-  const visibleTeams = teams.filter((t) => (gender === 'All' ? true : t.gender === gender));
+  const filteredTeams = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return teams.filter((t) => {
+      const catMatch = (t.category || 'International') === activeCategory;
+      if (!catMatch) return false;
+      if (!q) return true;
+      return (
+        String(t.name || '').toLowerCase().includes(q) ||
+        String(t.code || '').toLowerCase().includes(q)
+      );
+    });
+  }, [teams, activeCategory, searchQuery]);
 
-  return (
-    <div className="space-y-4">
-      <div className="rounded-lg bg-white border border-gray-200 p-3 flex items-center justify-between gap-2 shadow-sm">
-        <div className="flex items-center gap-1.5">
-          {['All', 'Men', 'Women'].map((g) => (
-            <button
-              key={g}
-              type="button"
-              onClick={() => setGender(g)}
-              className={`px-3 py-1 rounded-full text-xs font-bold border transition ${
-                gender === g
-                  ? 'bg-[#009270] text-white border-[#009270]'
-                  : 'bg-gray-50 text-gray-700 border-gray-200'
-              }`}
-            >
-              {g}
-            </button>
-          ))}
+  const testTeams = useMemo(
+    () => filteredTeams.filter((t) => t.subGroup === 'Test Teams'),
+    [filteredTeams]
+  );
+  const associateTeams = useMemo(
+    () => filteredTeams.filter((t) => t.subGroup === 'Associate Teams'),
+    [filteredTeams]
+  );
+  const otherTeams = useMemo(
+    () =>
+      activeCategory === 'International'
+        ? filteredTeams.filter(
+            (t) => t.subGroup !== 'Test Teams' && t.subGroup !== 'Associate Teams'
+          )
+        : filteredTeams,
+    [filteredTeams, activeCategory]
+  );
+
+  function renderTeamRow(team) {
+    return (
+      <a
+        key={`${team.gender}-${team.code}`}
+        href={`/teams/${encodeURIComponent(team.slug || team.code.toLowerCase())}`}
+        onClick={(e) => {
+          if (onSelectTeam) {
+            e.preventDefault();
+            onSelectTeam(team.slug || team.code.toLowerCase());
+          }
+        }}
+        className="flex items-center justify-between gap-3 rounded-lg border border-gray-200 bg-white px-3.5 py-2.5 hover:border-[#009270] hover:bg-emerald-50/40 transition group"
+      >
+        <div className="flex items-center gap-3 min-w-0">
+          <TeamFlag team={team.code} className="w-8 h-5" />
+          <div className="min-w-0">
+            <span className="block text-[13px] font-bold text-gray-900 group-hover:text-[#009270] truncate">
+              {team.name}
+            </span>
+            {team.bestRank && (
+              <span className="text-[10px] font-semibold text-gray-400">
+                #{team.bestRank.rank} in {team.bestRank.format}
+              </span>
+            )}
+          </div>
         </div>
-        <span className="text-[11px] text-gray-500">{visibleTeams.length} teams</span>
+        <span
+          aria-hidden="true"
+          className="text-gray-400 group-hover:text-[#009270] text-sm font-bold shrink-0"
+        >
+          &gt;
+        </span>
+      </a>
+    );
+  }
+
+  const mainContent = (
+    <div className="rounded-lg bg-white border border-gray-200 p-4 shadow-sm space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h1 className="text-[18px] sm:text-[20px] font-bold text-gray-900">Cricket Teams</h1>
+        <span className="text-[11px] font-semibold text-gray-500">
+          {filteredTeams.length} {filteredTeams.length === 1 ? 'team' : 'teams'}
+        </span>
+      </div>
+
+      {/* Category Filter Pills */}
+      <div className="flex flex-wrap items-center gap-2">
+        {TEAM_CATEGORIES.map((cat) => (
+          <button
+            key={cat}
+            type="button"
+            onClick={() => setActiveCategory(cat)}
+            className={`px-3.5 py-1 rounded-full text-xs font-bold border transition ${
+              activeCategory === cat
+                ? 'bg-[#009270] text-white border-[#009270]'
+                : 'bg-[#e6f2ef] text-gray-800 border-transparent hover:border-[#009270]/40'
+            }`}
+          >
+            {cat}
+          </button>
+        ))}
+      </div>
+
+      {/* Search Team Input */}
+      <div className="relative">
+        <span
+          aria-hidden="true"
+          className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-xs"
+        >
+          🔍
+        </span>
+        <input
+          type="search"
+          value={searchQuery}
+          onChange={(e) => setSearchQuery(e.target.value)}
+          placeholder="Search Team"
+          aria-label="Search Team"
+          className="w-full rounded-lg border border-gray-200 bg-gray-50 pl-8 pr-3 py-2 text-xs text-gray-900 placeholder-gray-400 focus:bg-white focus:border-[#009270] focus:outline-none"
+        />
       </div>
 
       {loading ? (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           {[1, 2, 3, 4, 5, 6].map((n) => (
-            <div key={n} className="rounded-lg bg-white border border-gray-200 p-4 animate-pulse">
-              <div className="h-6 w-28 bg-gray-200 rounded mb-2" />
-              <div className="h-4 w-40 bg-gray-100 rounded" />
+            <div key={n} className="rounded-lg bg-gray-50 border border-gray-200 p-3 animate-pulse">
+              <div className="h-5 w-36 bg-gray-200 rounded" />
             </div>
           ))}
         </div>
+      ) : filteredTeams.length === 0 ? (
+        <p className="py-8 text-center text-xs text-gray-500">
+          No teams matched &ldquo;{searchQuery}&rdquo;.
+        </p>
+      ) : activeCategory === 'International' ? (
+        <div className="space-y-5">
+          {testTeams.length > 0 && (
+            <section className="space-y-2.5">
+              <div className="rounded bg-[#e6f2ef] px-3 py-1.5 text-[11px] font-extrabold uppercase tracking-wider text-gray-700">
+                TEST TEAMS
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                {testTeams.map(renderTeamRow)}
+              </div>
+            </section>
+          )}
+
+          {associateTeams.length > 0 && (
+            <section className="space-y-2.5">
+              <div className="rounded bg-[#e6f2ef] px-3 py-1.5 text-[11px] font-extrabold uppercase tracking-wider text-gray-700">
+                ASSOCIATE TEAMS
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                {associateTeams.map(renderTeamRow)}
+              </div>
+            </section>
+          )}
+
+          {otherTeams.length > 0 && (
+            <section className="space-y-2.5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                {otherTeams.map(renderTeamRow)}
+              </div>
+            </section>
+          )}
+        </div>
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-          {visibleTeams.map((team) => (
-            <article
-              key={`${team.gender}-${team.code}`}
-              className="rounded-lg bg-white border border-gray-200 p-4 shadow-sm flex flex-col justify-between"
-            >
-              <div>
-                <div className="flex items-center justify-between gap-2 mb-2">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <span
-                      className={`inline-flex h-7 w-11 items-center justify-center rounded text-xs font-black shrink-0 ${getTeamBadgeColor(
-                        team.code
-                      )}`}
-                    >
-                      {team.code}
-                    </span>
-                    <div className="min-w-0">
-                      <h3 className="text-sm font-extrabold text-gray-900 truncate">
-                        {team.name}
-                      </h3>
-                      <p className="text-[10px] text-gray-400">{team.gender}</p>
-                    </div>
-                  </div>
-                  {team.bestRank && (
-                    <span className="rounded-full bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[10px] font-bold text-[#009270] shrink-0">
-                      #{team.bestRank.rank} {team.bestRank.format}
-                    </span>
-                  )}
-                </div>
-
-                <div className="flex flex-wrap gap-1 mb-2">
-                  {team.formats.map((fmt) => (
-                    <span
-                      key={fmt}
-                      className="rounded bg-gray-100 px-2 py-0.5 text-[10px] font-semibold text-gray-700"
-                    >
-                      {fmt}
-                    </span>
-                  ))}
-                </div>
-
-                {team.recentResult && (
-                  <p className="text-xs text-gray-600 mb-1">
-                    <strong>Recent:</strong> {team.recentResult}
-                  </p>
-                )}
-                {team.upcomingMatch && (
-                  <p className="text-xs text-amber-800">
-                    <strong>Next:</strong> {team.upcomingMatch}
-                  </p>
-                )}
-              </div>
-
-              <div className="mt-3 pt-2 border-t border-gray-100 flex items-center gap-3 text-[11px] font-bold text-[#009270]">
-                <button type="button" onClick={() => onNavigateSection('schedule')}>
-                  Schedule
-                </button>
-                <button type="button" onClick={() => onNavigateSection('rankings')}>
-                  Rankings
-                </button>
-              </div>
-            </article>
-          ))}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          {otherTeams.map(renderTeamRow)}
         </div>
       )}
+    </div>
+  );
+
+  if (hideSidebar) {
+    return mainContent;
+  }
+
+  return (
+    <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+      <div className="lg:col-span-8">{mainContent}</div>
+      <div className="lg:col-span-4">
+        <LatestNewsSidebar
+          onSelectArticle={onSelectArticle}
+          onViewAll={() => onNavigateSection && onNavigateSection('news')}
+        />
+      </div>
     </div>
   );
 }

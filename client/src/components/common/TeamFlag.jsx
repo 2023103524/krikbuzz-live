@@ -16,6 +16,7 @@ const FLAG_CDN_CODES = {
   SL: 'lk',
   SLW: 'lk',
   'SRI LANKA': 'lk',
+  'SRI LANKA WOMEN': 'lk',
   NZ: 'nz',
   NZW: 'nz',
   'NEW ZEALAND': 'nz',
@@ -29,13 +30,43 @@ const FLAG_CDN_CODES = {
   PAK: 'pk',
   PAKW: 'pk',
   PAKISTAN: 'pk',
+  'PAKISTAN WOMEN': 'pk',
   BAN: 'bd',
   BANW: 'bd',
   BANGLADESH: 'bd',
+  'BANGLADESH WOMEN': 'bd',
   AFG: 'af',
   AFGHANISTAN: 'af',
   IRE: 'ie',
+  IREW: 'ie',
   IRELAND: 'ie',
+  'IRELAND WOMEN': 'ie',
+  ZIM: 'zw',
+  ZIMBABWE: 'zw',
+  UGA: 'ug',
+  UGANDA: 'ug',
+  MAS: 'my',
+  MALAYSIA: 'my',
+  NEP: 'np',
+  NEPAL: 'np',
+  GER: 'de',
+  GERMANY: 'de',
+  NAM: 'na',
+  NAMIBIA: 'na',
+  DEN: 'dk',
+  DENMARK: 'dk',
+  SIN: 'sg',
+  SINGAPORE: 'sg',
+  PNG: 'pg',
+  'PAPUA NEW GUINEA': 'pg',
+  KUW: 'kw',
+  KUWAIT: 'kw',
+  VAN: 'vu',
+  VANUATU: 'vu',
+  JER: 'je',
+  JERSEY: 'je',
+  OMA: 'om',
+  OMAN: 'om',
 };
 
 const EMBLEM_STYLES = {
@@ -54,6 +85,36 @@ const EMBLEM_STYLES = {
   DEL: 'bg-[#0F766E] text-white border-teal-800',
 };
 
+export const TEST_TEAMS_LIST = [
+  { code: 'IND', name: 'India', slug: 'india' },
+  { code: 'AFG', name: 'Afghanistan', slug: 'afghanistan' },
+  { code: 'IRE', name: 'Ireland', slug: 'ireland' },
+  { code: 'PAK', name: 'Pakistan', slug: 'pakistan' },
+  { code: 'AUS', name: 'Australia', slug: 'australia' },
+  { code: 'SL', name: 'Sri Lanka', slug: 'sri-lanka' },
+  { code: 'BAN', name: 'Bangladesh', slug: 'bangladesh' },
+  { code: 'ENG', name: 'England', slug: 'england' },
+  { code: 'WI', name: 'West Indies', slug: 'west-indies' },
+  { code: 'SA', name: 'South Africa', slug: 'south-africa' },
+  { code: 'ZIM', name: 'Zimbabwe', slug: 'zimbabwe' },
+  { code: 'NZ', name: 'New Zealand', slug: 'new-zealand' },
+];
+
+export const ASSOCIATE_TEAMS_LIST = [
+  { code: 'UGA', name: 'Uganda', slug: 'uganda' },
+  { code: 'MAS', name: 'Malaysia', slug: 'malaysia' },
+  { code: 'NEP', name: 'Nepal', slug: 'nepal' },
+  { code: 'GER', name: 'Germany', slug: 'germany' },
+  { code: 'NAM', name: 'Namibia', slug: 'namibia' },
+  { code: 'DEN', name: 'Denmark', slug: 'denmark' },
+  { code: 'SIN', name: 'Singapore', slug: 'singapore' },
+  { code: 'PNG', name: 'Papua New Guinea', slug: 'papua-new-guinea' },
+  { code: 'KUW', name: 'Kuwait', slug: 'kuwait' },
+  { code: 'VAN', name: 'Vanuatu', slug: 'vanuatu' },
+  { code: 'JER', name: 'Jersey', slug: 'jersey' },
+  { code: 'OMA', name: 'Oman', slug: 'oman' },
+];
+
 export const FULL_TEAM_NAMES = {
   IND: 'India',
   AUS: 'Australia',
@@ -67,13 +128,30 @@ export const FULL_TEAM_NAMES = {
   WI: 'West Indies',
   AFG: 'Afghanistan',
   IRE: 'Ireland',
+  ZIM: 'Zimbabwe',
+  UGA: 'Uganda',
+  MAS: 'Malaysia',
+  NEP: 'Nepal',
+  GER: 'Germany',
+  NAM: 'Namibia',
+  DEN: 'Denmark',
+  SIN: 'Singapore',
+  PNG: 'Papua New Guinea',
+  KUW: 'Kuwait',
+  VAN: 'Vanuatu',
+  JER: 'Jersey',
+  OMA: 'Oman',
   INDW: 'India Women',
   AUSW: 'Australia Women',
   ENGW: 'England Women',
   NZW: 'New Zealand Women',
   SAW: 'South Africa Women',
   RSAW: 'South Africa Women',
+  SLW: 'Sri Lanka Women',
+  PAKW: 'Pakistan Women',
   BANW: 'Bangladesh Women',
+  WIW: 'West Indies Women',
+  IREW: 'Ireland Women',
   MI: 'Mumbai Indians',
   CSK: 'Chennai Super Kings',
   RCB: 'Royal Challengers Bengaluru',
@@ -90,6 +168,15 @@ export const FULL_TEAM_NAMES = {
 export function getFullTeamName(team = '') {
   const key = String(team).trim().toUpperCase();
   return FULL_TEAM_NAMES[key] || team;
+}
+
+export function getTeamSlug(team = '') {
+  const fullName = getFullTeamName(team);
+  return String(fullName || team)
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
 }
 
 export function TeamFlag({ team = '', className = '' }) {
@@ -111,6 +198,24 @@ export function TeamFlag({ team = '', className = '' }) {
         onError={() => setImgFailed(true)}
         className={`w-6 h-4 object-cover rounded-[2px] border border-gray-200 shrink-0 ${className}`}
       />
+    );
+  }
+
+  // Distinct West Indies Maroon & Gold Crest Badge
+  if (key === 'WI' || key === 'WIW' || key === 'WEST INDIES' || key === 'WEST INDIES WOMEN') {
+    return (
+      <span
+        aria-label={raw}
+        className={`inline-flex items-center justify-center w-6 h-4 rounded-[2px] bg-[#7A1F3D] border border-[#5d152d] shrink-0 ${className}`}
+      >
+        <svg viewBox="0 0 24 16" className="w-4 h-3" aria-hidden="true">
+          <circle cx="12" cy="8" r="5" fill="#FBBF24" opacity="0.25" />
+          <path d="M12 2.5L13.6 7H10.4L12 2.5Z" fill="#FCD34D" />
+          <path d="M7.5 8.5C9.5 6.8 14.5 6.8 16.5 8.5" stroke="#FCD34D" strokeWidth="1.4" fill="none" />
+          <rect x="10.2" y="8.5" width="1" height="5" fill="#FDE68A" />
+          <rect x="12.8" y="8.5" width="1" height="5" fill="#FDE68A" />
+        </svg>
+      </span>
     );
   }
 

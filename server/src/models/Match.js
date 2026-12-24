@@ -60,6 +60,8 @@ const scorecardBowlerSchema = new mongoose.Schema(
     maidens: { type: Number, default: 0 },
     runs: { type: Number, default: 0 },
     wickets: { type: Number, default: 0 },
+    noBalls: { type: Number, default: 0 },
+    wides: { type: Number, default: 0 },
     econ: { type: Number, default: 0 },
     isImpactPlayer: { type: Boolean, default: false },
     isSubbedOut: { type: Boolean, default: false },
