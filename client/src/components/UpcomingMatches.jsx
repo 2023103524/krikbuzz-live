@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { API_URL, getFormatBadgeClass } from '../config.js';
+import { TeamFlag, getFullTeamName } from './common/TeamFlag.jsx';
 
 function formatLocalDateTime(isoDate) {
   const date = new Date(isoDate);
@@ -142,8 +143,18 @@ export function UpcomingMatches({
               </span>
             </div>
 
-            <h3 className="text-sm font-bold text-gray-900">{match.title}</h3>
-            <p className="text-xs text-gray-500 mt-0.5">{match.venue}</p>
+            <div className="flex items-center gap-2 mb-1">
+              <TeamFlag team={match.teams?.home} />
+              <span className="text-sm font-bold text-gray-900">
+                {getFullTeamName(match.teams?.home)}
+              </span>
+              <span className="text-xs text-gray-400">vs</span>
+              <TeamFlag team={match.teams?.away} />
+              <span className="text-sm font-bold text-gray-900">
+                {getFullTeamName(match.teams?.away)}
+              </span>
+            </div>
+            <p className="text-xs text-gray-500">{match.title} • {match.venue}</p>
 
             <div className="mt-3 pt-2.5 border-t border-gray-100 flex items-center justify-between gap-2">
               <span className="text-xs font-medium text-gray-700">

@@ -6,6 +6,7 @@ import { useNavHistory } from './hooks/useNavHistory.js';
 import { Navbar } from './components/Navbar.jsx';
 import { MatchCarousel } from './components/MatchCarousel.jsx';
 import { HomeDashboard } from './components/HomeDashboard.jsx';
+import { LiveScoresHub } from './components/LiveScoresHub.jsx';
 import { MatchDetailPage } from './components/match/MatchDetailPage.jsx';
 import { UpcomingMatches } from './components/UpcomingMatches.jsx';
 import { CompletedMatches } from './components/CompletedMatches.jsx';
@@ -333,6 +334,17 @@ export default function App() {
           />
         )}
 
+        {activeSection === 'live_scores' && (
+          <LiveScoresHub
+            matches={matchesList}
+            liveMatch={match}
+            videos={videosList}
+            onSelectMatch={(m, tab = 'live') => handleSelectMatch(m, tab)}
+            onSelectVideo={setSelectedVideo}
+            onNavigateSection={(sec) => handleNavigateSection(sec)}
+          />
+        )}
+
         {activeSection === 'live' && (
           <MatchDetailPage
             match={activeMatchObj}
@@ -368,7 +380,7 @@ export default function App() {
         )}
 
         {activeSection === 'schedule' && (
-          <section className="max-w-3xl mx-auto px-3 sm:px-4 py-4 space-y-3">
+          <section className="max-w-[980px] mx-auto px-2 sm:px-3 py-3 space-y-3">
             <div className="rounded-lg bg-white border border-gray-200 p-3 flex flex-wrap items-center justify-between gap-2 shadow-sm">
               <h2 className="text-sm font-extrabold text-gray-900">Upcoming Schedule</h2>
               <div className="flex items-center gap-1.5">
@@ -399,7 +411,7 @@ export default function App() {
         )}
 
         {activeSection === 'archives' && (
-          <section className="max-w-3xl mx-auto px-3 sm:px-4 py-4 space-y-3">
+          <section className="max-w-[980px] mx-auto px-2 sm:px-3 py-3 space-y-3">
             <div className="rounded-lg bg-white border border-gray-200 p-3 flex flex-wrap items-center justify-between gap-2 shadow-sm">
               <h2 className="text-sm font-extrabold text-gray-900">Recent Results & Archives</h2>
               <div className="flex items-center gap-1.5">
@@ -428,19 +440,19 @@ export default function App() {
         )}
 
         {activeSection === 'news' && (
-          <section className="max-w-5xl mx-auto px-3 sm:px-4 py-4">
+          <section className="max-w-[980px] mx-auto px-2 sm:px-3 py-3">
             <NewsView onSelectArticle={handleSelectArticle} />
           </section>
         )}
 
         {activeSection === 'series' && (
-          <section className="max-w-4xl mx-auto px-3 sm:px-4 py-4">
+          <section className="max-w-[980px] mx-auto px-2 sm:px-3 py-3">
             <SeriesView onSelectMatch={handleSelectMatch} />
           </section>
         )}
 
         {activeSection === 'teams' && (
-          <section className="max-w-5xl mx-auto px-3 sm:px-4 py-4">
+          <section className="max-w-[980px] mx-auto px-2 sm:px-3 py-3">
             <TeamsView
               initialGender={teamsGenderFilter}
               onNavigateSection={(sec) => handleNavigateSection(sec)}
@@ -449,13 +461,13 @@ export default function App() {
         )}
 
         {activeSection === 'videos' && (
-          <section className="max-w-5xl mx-auto px-3 sm:px-4 py-4">
+          <section className="max-w-[980px] mx-auto px-2 sm:px-3 py-3">
             <VideosView onSelectVideo={setSelectedVideo} />
           </section>
         )}
 
         {activeSection === 'rankings' && (
-          <section className="max-w-4xl mx-auto px-3 sm:px-4 py-4">
+          <section className="max-w-[980px] mx-auto px-2 sm:px-3 py-3">
             <RankingsView />
           </section>
         )}

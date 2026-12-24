@@ -40,15 +40,30 @@ export function FullCommentaryTab({ match, liveBalls, isLoadingBalls, lastUpdate
     };
   }, [match.matchId, selectedInnings, isDemo ? lastSeq : 0]);
 
-  function formatPlayerLine(list = []) {
-    return list
-      .map((p) => {
-        if (p.isCaptain && p.isKeeper) return `${p.name}(w/c)`;
-        if (p.isCaptain) return `${p.name}(c)`;
-        if (p.isKeeper) return `${p.name}(w)`;
-        return p.name;
-      })
-      .join(', ');
+  function renderPlayerChip(p, idx, arr) {
+    const suffix =
+      p.isCaptain && p.isKeeper
+        ? '(w/c)'
+        : p.isCaptain
+        ? '(c)'
+        : p.isKeeper
+        ? '(w)'
+        : '';
+    return (
+      <span key={`${p.name}-${idx}`}>
+        {p.name}
+        {suffix}
+        {p.isImpactPlayer && (
+          <span className="ml-1 inline-block rounded bg-amber-100 border border-amber-300 px-1 py-0.2 text-[9px] font-extrabold uppercase text-amber-800">
+            IMPACT PLAYER
+          </span>
+        )}
+        {p.isSubbedOut && (
+          <span className="ml-1 text-[10px] font-semibold text-gray-400">(Subbed out)</span>
+        )}
+        {idx < arr.length - 1 ? ', ' : ''}
+      </span>
+    );
   }
 
   const activeBalls =
@@ -140,13 +155,49 @@ export function FullCommentaryTab({ match, liveBalls, isLoadingBalls, lastUpdate
                 <h3 className="font-extrabold text-gray-900">Teams:</h3>
                 <p>
                   <strong>{homeCode} (Playing XI): </strong>
-                  {formatPlayerLine(payload?.playingXI?.home) || 'To be announced'}
+                  {Array.isArray(payload?.playingXI?.home) && payload.playingXI.home.length > 0
+                    ? payload.playingXI.home.map(renderPlayerChip)
+                    : 'To be announced'}
                 </p>
                 <p>
                   <strong>{awayCode} (Playing XI): </strong>
-                  {formatPlayerLine(payload?.playingXI?.away) || 'To be announced'}
+                  {Array.isArray(payload?.playingXI?.away) && payload.playingXI.away.length > 0
+                    ? payload.playingXI.away.map(renderPlayerChip)
+                    : 'To be announced'}
                 </p>
               </div>
+
+              {(payload?.impactPlayers?.home?.applied || payload?.impactPlayers?.away?.applied) && (
+                <div className="rounded-lg border border-amber-200 bg-amber-50/70 p-3 space-y-1.5 text-xs">
+                  <p className="text-[11px] font-extrabold uppercase tracking-wider text-amber-800">
+                    Impact Player Substitutions (12th Man)
+                  </p>
+                  {payload.impactPlayers?.home?.applied && (
+                    <p className="text-gray-800">
+                      <strong>{homeCode}:</strong>{' '}
+                      <span className="font-bold text-emerald-700">
+                        IN: {payload.impactPlayers.home.in?.name}
+                      </span>{' '}
+                      <span className="inline-block rounded bg-amber-100 border border-amber-300 px-1 py-0.2 text-[9px] font-extrabold uppercase text-amber-800">
+                        IMPACT PLAYER
+                      </span>{' '}
+                      · <span className="text-gray-600">OUT: {payload.impactPlayers.home.out?.name} (Subbed out)</span>
+                    </p>
+                  )}
+                  {payload.impactPlayers?.away?.applied && (
+                    <p className="text-gray-800">
+                      <strong>{awayCode}:</strong>{' '}
+                      <span className="font-bold text-emerald-700">
+                        IN: {payload.impactPlayers.away.in?.name}
+                      </span>{' '}
+                      <span className="inline-block rounded bg-amber-100 border border-amber-300 px-1 py-0.2 text-[9px] font-extrabold uppercase text-amber-800">
+                        IMPACT PLAYER
+                      </span>{' '}
+                      · <span className="text-gray-600">OUT: {payload.impactPlayers.away.out?.name} (Subbed out)</span>
+                    </p>
+                  )}
+                </div>
+              )}
 
               {Array.isArray(payload?.captainQuotes) && payload.captainQuotes.length > 0 && (
                 <div className="space-y-2.5 pt-2 border-t border-gray-200">

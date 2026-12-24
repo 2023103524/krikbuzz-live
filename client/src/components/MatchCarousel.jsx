@@ -1,4 +1,6 @@
-import { getFormatBadgeClass, getTeamBadgeColor } from '../config.js';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { getFormatBadgeClass } from '../config.js';
+import { TeamFlag, getFullTeamName } from './common/TeamFlag.jsx';
 
 function getCardFooterLabel(match) {
   if (match.status === 'live') return 'LIVE CENTRE';
@@ -48,17 +50,74 @@ function getCardStatusText(match) {
 }
 
 export function MatchCarousel({ matches, liveMatch, onSelectMatch, onFooterAction }) {
+  const scrollRef = useRef(null);
+  const [canScrollLeft, setCanScrollLeft] = useState(false);
+  const [canScrollRight, setCanScrollRight] = useState(false);
+
   const merged = (matches || []).map((m) =>
     m.matchId === 'demo' && liveMatch ? liveMatch : m
   );
+
+  const updateScrollButtons = useCallback(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    setCanScrollLeft(el.scrollLeft > 10);
+    setCanScrollRight(el.scrollLeft + el.clientWidth < el.scrollWidth - 5);
+  }, []);
+
+  useEffect(() => {
+    updateScrollButtons();
+    const el = scrollRef.current;
+    if (!el) return undefined;
+
+    el.addEventListener('scroll', updateScrollButtons, { passive: true });
+    window.addEventListener('resize', updateScrollButtons);
+    return () => {
+      el.removeEventListener('scroll', updateScrollButtons);
+      window.removeEventListener('resize', updateScrollButtons);
+    };
+  }, [merged.length, updateScrollButtons]);
 
   if (merged.length === 0) {
     return null;
   }
 
+  function handleScrollBy(delta) {
+    scrollRef.current?.scrollBy({ left: delta, behavior: 'smooth' });
+  }
+
   return (
-    <section aria-label="Featured Matches" className="max-w-7xl mx-auto px-3 sm:px-4 pt-3">
-      <div className="flex gap-3 overflow-x-auto no-scrollbar pb-1 snap-x">
+    <section aria-label="Featured Matches" className="relative max-w-[980px] mx-auto px-2">
+      {canScrollLeft && (
+        <button
+          type="button"
+          onClick={() => handleScrollBy(-300)}
+          aria-label="Scroll matches left"
+          className="absolute left-1 top-1/2 -translate-y-1/2 z-10 w-8 h-8 rounded-full bg-[#009270] hover:bg-[#007a5e] text-white shadow-md flex items-center justify-center cursor-pointer transition"
+        >
+          <span aria-hidden="true" className="text-sm font-bold leading-none">
+            &lt;
+          </span>
+        </button>
+      )}
+
+      {canScrollRight && (
+        <button
+          type="button"
+          onClick={() => handleScrollBy(300)}
+          aria-label="Scroll matches right"
+          className="absolute right-1 top-1/2 -translate-y-1/2 z-10 w-8 h-8 rounded-full bg-[#009270] hover:bg-[#007a5e] text-white shadow-md flex items-center justify-center cursor-pointer transition"
+        >
+          <span aria-hidden="true" className="text-sm font-bold leading-none">
+            &gt;
+          </span>
+        </button>
+      )}
+
+      <div
+        ref={scrollRef}
+        className="flex gap-3 overflow-x-auto scroll-smooth no-scrollbar py-3 px-1 snap-x"
+      >
         {merged.map((match) => {
           const isLive = match.status === 'live';
           const homeCode = match.teams?.home || 'HOME';
@@ -68,7 +127,7 @@ export function MatchCarousel({ matches, liveMatch, onSelectMatch, onFooterActio
           return (
             <article
               key={match.matchId}
-              className="w-[272px] sm:w-[296px] shrink-0 snap-start rounded-lg bg-white border border-gray-200 shadow-sm overflow-hidden flex flex-col justify-between"
+              className="min-w-[280px] max-w-[280px] shrink-0 snap-start bg-white rounded border border-gray-200 shadow-sm overflow-hidden flex flex-col justify-between"
             >
               <button
                 type="button"
@@ -92,26 +151,20 @@ export function MatchCarousel({ matches, liveMatch, onSelectMatch, onFooterActio
 
                 <div className="space-y-1.5">
                   {[homeCode, awayCode].map((code) => (
-                    <div key={code} className="flex items-center justify-between gap-2 text-xs">
-                      <div className="flex items-center gap-1.5 min-w-0">
+                    <div key={code} className="flex items-center justify-between gap-2 text-[13px]">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <TeamFlag team={code} />
                         <span
-                          className={`inline-flex h-5 w-8 items-center justify-center rounded text-[10px] font-extrabold shrink-0 ${getTeamBadgeColor(
-                            code
-                          )}`}
-                        >
-                          {code}
-                        </span>
-                        <span
-                          className={`font-bold truncate ${
+                          className={`truncate ${
                             match.battingTeam === code && isLive
-                              ? 'text-gray-900'
-                              : 'text-gray-700'
+                              ? 'font-bold text-gray-900'
+                              : 'font-medium text-gray-700'
                           }`}
                         >
-                          {code}
+                          {getFullTeamName(code)}
                         </span>
                       </div>
-                      <span className="font-mono text-[11px] font-semibold text-gray-800 tabular-nums shrink-0">
+                      <span className="font-mono text-[13px] font-bold text-gray-900 tabular-nums shrink-0">
                         {getTeamLineScore(match, code)}
                       </span>
                     </div>
@@ -119,7 +172,7 @@ export function MatchCarousel({ matches, liveMatch, onSelectMatch, onFooterActio
                 </div>
 
                 <p
-                  className={`mt-2.5 text-[11px] font-semibold truncate ${
+                  className={`mt-2.5 text-[11px] font-medium truncate ${
                     isLive
                       ? 'text-[#009270]'
                       : match.status === 'completed'
@@ -131,7 +184,7 @@ export function MatchCarousel({ matches, liveMatch, onSelectMatch, onFooterActio
                 </p>
               </button>
 
-              <div className="bg-gray-50 border-t border-gray-100 px-3 py-1.5 flex items-center justify-between text-[10px] font-bold text-gray-500">
+              <div className="bg-gray-50 border-t border-gray-100 px-3 py-1.5 flex items-center justify-between text-[10px] uppercase tracking-wide font-semibold text-gray-500">
                 <button
                   type="button"
                   onClick={() => onSelectMatch(match)}

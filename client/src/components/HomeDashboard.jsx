@@ -1,4 +1,5 @@
 import { formatRelativeTime, getOutcomeBadgeClass } from '../config.js';
+import { TeamFlag, getFullTeamName } from './common/TeamFlag.jsx';
 
 export function HomeDashboard({
   newsData,
@@ -31,7 +32,7 @@ export function HomeDashboard({
   ];
 
   return (
-    <div className="max-w-7xl mx-auto px-3 sm:px-4 py-3 space-y-3">
+    <div className="max-w-[980px] mx-auto px-2 sm:px-3 py-3 space-y-3">
       {/* Quick Access Strip */}
       <section className="rounded-lg bg-white border border-gray-200 px-3 py-2.5 shadow-sm flex items-center gap-2 overflow-x-auto no-scrollbar">
         <span className="text-xs font-extrabold text-gray-800 whitespace-nowrap mr-1">
@@ -144,9 +145,10 @@ export function HomeDashboard({
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-3 py-2 border-y border-gray-100">
-              <div className="flex items-baseline gap-2">
-                <span className="text-xs font-bold uppercase text-gray-500">
-                  {liveMatch?.battingTeam || 'IND'}
+              <div className="flex items-center gap-2">
+                <TeamFlag team={liveMatch?.battingTeam || 'IND'} />
+                <span className="text-xs font-bold text-gray-700">
+                  {getFullTeamName(liveMatch?.battingTeam || 'IND')}
                 </span>
                 <span className="text-2xl font-black text-gray-900 tabular-nums">
                   {runs}/{wickets}
@@ -183,8 +185,8 @@ export function HomeDashboard({
 
         {/* Right Column: FEATURED VIDEOS */}
         <aside className="lg:col-span-3 rounded-lg bg-white border border-gray-200 shadow-sm overflow-hidden order-3">
-          <div className="px-4 py-2.5 border-b border-gray-100 flex items-center justify-between">
-            <h2 className="text-xs font-extrabold uppercase tracking-wider text-[#009270]">
+          <div className="px-3.5 py-2.5 border-b border-gray-100 flex items-center justify-between">
+            <h2 className="text-[13px] font-bold uppercase tracking-wide text-[#009270]">
               Featured Videos
             </h2>
             <button
@@ -197,35 +199,57 @@ export function HomeDashboard({
           </div>
 
           <div className="p-3 space-y-3">
-            {(videos || []).slice(0, 4).map((video) => (
-              <button
-                key={video.videoId}
-                type="button"
-                onClick={() => onSelectVideo(video)}
-                className="w-full text-left group rounded-lg border border-gray-200 overflow-hidden hover:border-[#009270] transition"
-              >
-                <div className="relative h-24 bg-gradient-to-br from-slate-800 via-emerald-900 to-slate-900 flex items-center justify-center">
-                  <span className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-black/50 text-white text-sm group-hover:bg-[#009270] transition">
-                    ▶
-                  </span>
-                  <span
-                    className={`absolute bottom-1.5 right-1.5 rounded px-1.5 py-0.5 text-[10px] font-bold text-white ${
-                      video.duration === 'LIVE' ? 'bg-red-600' : 'bg-black/75'
-                    }`}
-                  >
-                    {video.duration}
-                  </span>
-                  <span className="absolute top-1.5 left-1.5 rounded bg-white/15 px-1.5 py-0.5 text-[9px] font-bold uppercase text-white">
-                    {video.category}
-                  </span>
-                </div>
-                <div className="p-2.5 bg-white">
-                  <p className="text-xs font-bold text-gray-800 leading-snug line-clamp-2">
-                    {video.title}
-                  </p>
-                </div>
-              </button>
-            ))}
+            {(videos || []).slice(0, 4).map((video) => {
+              const thumbSrc =
+                video.thumbnailUrl ||
+                (video.youtubeId
+                  ? `https://img.youtube.com/vi/${video.youtubeId}/hqdefault.jpg`
+                  : '');
+              return (
+                <button
+                  key={video.videoId}
+                  type="button"
+                  onClick={() => onSelectVideo(video)}
+                  className="w-full text-left group rounded-lg border border-gray-200 overflow-hidden hover:border-[#009270] transition"
+                >
+                  <div className="relative h-36 bg-gradient-to-br from-slate-800 via-emerald-900 to-slate-900 overflow-hidden rounded-t flex items-center justify-center">
+                    {thumbSrc && (
+                      <img
+                        src={thumbSrc}
+                        alt={video.title}
+                        loading="lazy"
+                        onError={(e) => {
+                          e.currentTarget.style.display = 'none';
+                        }}
+                        className="w-full h-36 object-cover rounded-t"
+                      />
+                    )}
+                    <span className="absolute inset-0 bg-black/20 group-hover:bg-black/30 transition" />
+                    <span className="relative z-10 inline-flex h-9 w-9 items-center justify-center rounded-full bg-black/60 text-white text-sm group-hover:bg-[#009270] transition">
+                      ▶
+                    </span>
+                    <span
+                      className={`absolute bottom-1.5 right-1.5 z-10 rounded px-1.5 py-0.5 text-[10px] font-bold text-white ${
+                        video.duration === 'LIVE' ? 'bg-red-600' : 'bg-black/75'
+                      }`}
+                    >
+                      {video.duration}
+                    </span>
+                    <span className="absolute top-1.5 left-1.5 z-10 rounded bg-black/55 px-1.5 py-0.5 text-[9px] font-bold uppercase text-white">
+                      {video.category}
+                    </span>
+                  </div>
+                  <div className="p-2.5 bg-white space-y-1">
+                    <p className="text-xs font-bold text-gray-800 leading-snug line-clamp-2">
+                      {video.title}
+                    </p>
+                    {video.channelName && (
+                      <p className="text-[11px] text-gray-500">{video.channelName}</p>
+                    )}
+                  </div>
+                </button>
+              );
+            })}
           </div>
         </aside>
       </div>

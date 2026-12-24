@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { API_URL, getTeamBadgeColor } from '../../config.js';
+import { PlayerAvatar } from './PlayerAvatar.jsx';
 
 const PROFILE_TABS = [
   { id: 'overview', label: 'Overview' },
@@ -13,15 +14,6 @@ const RANK_TABS = [
   { id: 'bowling', label: 'Bowling' },
   { id: 'allRounder', label: 'All-Rounder' },
 ];
-
-function getInitials(name = '') {
-  return name
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((p) => p[0]?.toUpperCase() || '')
-    .join('');
-}
 
 export function PlayerProfilePage({ playerId, onBack, onOpenMatch }) {
   const [player, setPlayer] = useState(null);
@@ -48,7 +40,7 @@ export function PlayerProfilePage({ playerId, onBack, onOpenMatch }) {
 
   if (loading) {
     return (
-      <div className="max-w-6xl mx-auto px-3 sm:px-4 py-6">
+      <div className="max-w-[980px] mx-auto px-2 sm:px-3 py-4">
         <div className="rounded-lg bg-white border border-gray-200 p-8 text-center text-xs text-gray-400">
           Loading player profile...
         </div>
@@ -58,7 +50,7 @@ export function PlayerProfilePage({ playerId, onBack, onOpenMatch }) {
 
   if (!player) {
     return (
-      <div className="max-w-6xl mx-auto px-3 sm:px-4 py-6 space-y-3">
+      <div className="max-w-[980px] mx-auto px-2 sm:px-3 py-4 space-y-3">
         <button
           type="button"
           onClick={onBack}
@@ -87,7 +79,7 @@ export function PlayerProfilePage({ playerId, onBack, onOpenMatch }) {
   const selectedRanks = player.iccRankings?.[rankTab] || {};
 
   return (
-    <div className="max-w-6xl mx-auto px-3 sm:px-4 py-4 space-y-4">
+    <div className="max-w-[980px] mx-auto px-2 sm:px-3 py-3 space-y-3">
       <button
         type="button"
         onClick={onBack}
@@ -101,9 +93,11 @@ export function PlayerProfilePage({ playerId, onBack, onOpenMatch }) {
         <aside className="lg:col-span-4 space-y-4">
           <section className="rounded-lg bg-white border border-gray-200 p-4 shadow-sm space-y-4">
             <div className="flex items-center gap-3">
-              <span className="inline-flex h-16 w-16 items-center justify-center rounded-xl bg-gradient-to-br from-[#009270] to-slate-800 text-white text-lg font-black shrink-0">
-                {getInitials(player.name)}
-              </span>
+              <PlayerAvatar
+                name={player.name}
+                avatarUrl={player.avatarUrl}
+                size="lg"
+              />
               <div className="min-w-0">
                 <h1 className="text-lg font-extrabold text-gray-900 leading-tight">
                   {player.name}

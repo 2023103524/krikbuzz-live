@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { API_URL } from '../../config.js';
+import { TeamFlag } from '../common/TeamFlag.jsx';
 
 function getOrdinal(n) {
   if (n === 1) return '1st';
@@ -96,8 +97,11 @@ export function ScorecardTab({ match, lastSeq, onPlayerClick }) {
       {/* Active Innings Card */}
       <section className="rounded-lg border border-gray-200 bg-white overflow-hidden">
         <div className="px-4 py-2.5 bg-[#009270] text-white flex items-center justify-between gap-2 text-xs sm:text-sm font-bold">
-          <span>{activeInnings.team}</span>
-          <span className="font-mono tabular-nums">
+          <div className="flex items-center gap-2 min-w-0">
+            <TeamFlag team={activeInnings.shortName || activeInnings.team} />
+            <span className="truncate">{activeInnings.team}</span>
+          </div>
+          <span className="font-mono tabular-nums shrink-0">
             {activeInnings.total}-{activeInnings.wickets} ({activeInnings.overs} Ov)
           </span>
         </div>
@@ -117,32 +121,54 @@ export function ScorecardTab({ match, lastSeq, onPlayerClick }) {
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100">
-              {activeInnings.batting.map((b) => (
-                <tr key={b.name} className="hover:bg-gray-50">
-                  <td className="py-2.5 px-3 whitespace-nowrap">
-                    <button
-                      type="button"
-                      onClick={(e) => onPlayerClick && onPlayerClick(b.name, e, 'Batter')}
-                      className="font-medium text-[#1D4ED8] hover:underline cursor-pointer text-left"
-                    >
-                      {b.name}
-                      {formatBatterSuffix(b)}
-                    </button>
-                  </td>
-                  <td className="py-2.5 px-2 text-gray-500 whitespace-nowrap">
-                    {b.dismissal}
-                  </td>
-                  <td className="py-2.5 px-2 text-right font-bold text-gray-900 tabular-nums">
-                    {b.runs}
-                  </td>
-                  <td className="py-2.5 px-2 text-right text-gray-600 tabular-nums">{b.balls}</td>
-                  <td className="py-2.5 px-2 text-right text-gray-600 tabular-nums">{b.fours}</td>
-                  <td className="py-2.5 px-2 text-right text-gray-600 tabular-nums">{b.sixes}</td>
-                  <td className="py-2.5 px-3 text-right text-gray-600 tabular-nums">
-                    {Number(b.sr || 0).toFixed(2)}
-                  </td>
-                </tr>
-              ))}
+              {activeInnings.batting.map((b) => {
+                const isNotOut = String(b.dismissal || '').toLowerCase() === 'not out';
+                const highlightCrease = match.status === 'live' && (b.isAtCrease || isNotOut);
+                return (
+                  <tr
+                    key={b.name}
+                    className={highlightCrease ? 'bg-emerald-50/40 hover:bg-emerald-50/70' : 'hover:bg-gray-50'}
+                  >
+                    <td className="py-2.5 px-3 whitespace-nowrap">
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={(e) => onPlayerClick && onPlayerClick(b.name, e, 'Batter')}
+                          className={`hover:underline cursor-pointer text-left ${
+                            highlightCrease
+                              ? 'font-bold text-[#1D4ED8]'
+                              : 'font-medium text-[#1D4ED8]'
+                          }`}
+                        >
+                          {b.name}
+                          {formatBatterSuffix(b)}
+                          {highlightCrease ? ' *' : ''}
+                        </button>
+                        {b.isImpactPlayer && (
+                          <span className="rounded bg-amber-100 border border-amber-300 px-1 py-0.5 text-[9px] font-extrabold uppercase text-amber-800">
+                            IMPACT PLAYER
+                          </span>
+                        )}
+                        {b.isSubbedOut && (
+                          <span className="text-[10px] text-gray-400">(Subbed out)</span>
+                        )}
+                      </div>
+                    </td>
+                    <td className="py-2.5 px-2 text-gray-500 whitespace-nowrap">
+                      {b.dismissal}
+                    </td>
+                    <td className="py-2.5 px-2 text-right font-bold text-gray-900 tabular-nums">
+                      {b.runs}
+                    </td>
+                    <td className="py-2.5 px-2 text-right text-gray-600 tabular-nums">{b.balls}</td>
+                    <td className="py-2.5 px-2 text-right text-gray-600 tabular-nums">{b.fours}</td>
+                    <td className="py-2.5 px-2 text-right text-gray-600 tabular-nums">{b.sixes}</td>
+                    <td className="py-2.5 px-3 text-right text-gray-600 tabular-nums">
+                      {Number(b.sr || 0).toFixed(2)}
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
@@ -162,6 +188,24 @@ export function ScorecardTab({ match, lastSeq, onPlayerClick }) {
             {activeInnings.total}-{activeInnings.wickets} ({activeInnings.overs} Overs)
           </span>
         </div>
+
+        {Array.isArray(activeInnings.yetToBat) && activeInnings.yetToBat.length > 0 && (
+          <div className="px-3 py-2 border-b border-gray-200 text-[11px] text-gray-700 bg-white">
+            <strong className="text-gray-900">Yet to bat: </strong>
+            {activeInnings.yetToBat.map((name, idx) => (
+              <span key={`ytb-${name}`}>
+                <button
+                  type="button"
+                  onClick={(e) => onPlayerClick && onPlayerClick(name, e, 'Batter')}
+                  className="text-[#1D4ED8] hover:underline font-medium"
+                >
+                  {name}
+                </button>
+                {idx < activeInnings.yetToBat.length - 1 ? ', ' : ''}
+              </span>
+            ))}
+          </div>
+        )}
 
         {Array.isArray(activeInnings.fallOfWickets) && activeInnings.fallOfWickets.length > 0 && (
           <div className="px-3 py-2 border-b border-gray-200 text-[11px] text-gray-600 bg-gray-50/50">
@@ -189,13 +233,23 @@ export function ScorecardTab({ match, lastSeq, onPlayerClick }) {
               {activeInnings.bowling.map((bw) => (
                 <tr key={bw.name} className="hover:bg-gray-50">
                   <td className="py-2 px-3 whitespace-nowrap">
-                    <button
-                      type="button"
-                      onClick={(e) => onPlayerClick && onPlayerClick(bw.name, e, 'Bowler')}
-                      className="font-medium text-[#1D4ED8] hover:underline cursor-pointer text-left"
-                    >
-                      {bw.name}
-                    </button>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={(e) => onPlayerClick && onPlayerClick(bw.name, e, 'Bowler')}
+                        className="font-medium text-[#1D4ED8] hover:underline cursor-pointer text-left"
+                      >
+                        {bw.name}
+                      </button>
+                      {bw.isImpactPlayer && (
+                        <span className="rounded bg-amber-100 border border-amber-300 px-1 py-0.5 text-[9px] font-extrabold uppercase text-amber-800">
+                          IMPACT PLAYER
+                        </span>
+                      )}
+                      {bw.isSubbedOut && (
+                        <span className="text-[10px] text-gray-400">(Subbed out)</span>
+                      )}
+                    </div>
                   </td>
                   <td className="py-2 px-2 text-right tabular-nums">{bw.overs}</td>
                   <td className="py-2 px-2 text-right tabular-nums">{bw.maidens}</td>

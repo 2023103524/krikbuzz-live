@@ -7,6 +7,23 @@ export function slugifyPlayerName(name = '') {
     .replace(/^-+|-+$/g, '');
 }
 
+const PLAYER_AVATARS = {
+  'Rohit Sharma': 'https://commons.wikimedia.org/wiki/Special:FilePath/Rohit_Sharma.jpg?width=250',
+  'Shubman Gill': 'https://commons.wikimedia.org/wiki/Special:FilePath/Shubman_Gill_2023.jpg?width=250',
+  'Virat Kohli': 'https://commons.wikimedia.org/wiki/Special:FilePath/Virat_Kohli_portrait.jpg?width=250',
+  'Suryakumar Yadav': 'https://commons.wikimedia.org/wiki/Special:FilePath/Suryakumar_Yadav_(1).jpg?width=250',
+  'Rishabh Pant': 'https://commons.wikimedia.org/wiki/Special:FilePath/Rishabh_Pant.jpg?width=250',
+  'Hardik Pandya': 'https://commons.wikimedia.org/wiki/Special:FilePath/Hardik_Pandya_2020.jpg?width=250',
+  'Ravindra Jadeja': 'https://commons.wikimedia.org/wiki/Special:FilePath/Ravindra_Jadeja_in_2018.jpg?width=250',
+  'Axar Patel': 'https://commons.wikimedia.org/wiki/Special:FilePath/Axar.Patel.jpg?width=250',
+  'Jasprit Bumrah': 'https://commons.wikimedia.org/wiki/Special:FilePath/Jasprit_Bumrah.jpg?width=250',
+  'Ishan Kishan': 'https://commons.wikimedia.org/wiki/Special:FilePath/Ishan_Kishan.jpg?width=250',
+  'Pat Cummins': 'https://commons.wikimedia.org/wiki/Special:FilePath/Pat_Cummins.jpg?width=250',
+  'Joe Root': 'https://commons.wikimedia.org/wiki/Special:FilePath/Joe_root.jpg?width=250',
+  'Ben Stokes': 'https://commons.wikimedia.org/wiki/Special:FilePath/Ben_Stokes.jpg?width=250',
+  'Smriti Mandhana': 'https://commons.wikimedia.org/wiki/Special:FilePath/Smriti_Mandhana_in_2025.jpg?width=250',
+};
+
 const RAW_PLAYERS = [
   // IND
   ['R. Sharma', 'Rohit Sharma', 'India', 'IND', 'Men', 'Batter', 'Right Handed Bat', 'Right-arm offbreak', 'Apr 30, 1987', 'Nagpur, Maharashtra', 'MI'],
@@ -205,7 +222,6 @@ export async function ensurePlayers() {
       born,
       birthPlace,
       bio: `${name} is a prominent ${country} ${role.toLowerCase()} known for high-impact performances across Test, ODI, and T20 cricket.`,
-      avatarUrl: '',
       teams: Array.from(new Set([country, teamCode, franchise].filter(Boolean))),
       iccRankings: {
         batting: {
@@ -271,9 +287,14 @@ export async function ensurePlayers() {
       ],
     };
 
+    const avatarUrl = PLAYER_AVATARS[name] || '';
+
     return Player.findOneAndUpdate(
       { playerId },
-      { $setOnInsert: doc },
+      {
+        $set: { avatarUrl },
+        $setOnInsert: doc,
+      },
       { upsert: true }
     );
   });

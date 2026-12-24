@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { API_URL, getSquareBallTileClass, getTeamBadgeColor } from '../../config.js';
+import { PlayerAvatar } from '../player/PlayerAvatar.jsx';
 
 const GRAPH_SUBVIEWS = [
   { id: 'ball_map', label: 'Ball Map' },
@@ -57,6 +58,12 @@ export function GraphsTab({ match, lastSeq, onPlayerClick }) {
     const team = i % 2 === 1 ? homeShort : awayShort;
     inningsChoices.push({ innings: i, label: `${team} (${getOrdinal(i)} Inn)` });
   }
+
+  useEffect(() => {
+    if (selectedInnings > totalInn) {
+      setSelectedInnings(1);
+    }
+  }, [selectedInnings, totalInn]);
 
   useEffect(() => {
     setSelectedBowler('All');
@@ -353,13 +360,12 @@ export function GraphsTab({ match, lastSeq, onPlayerClick }) {
                   >
                     {/* Left Batter */}
                     <div className="col-span-4 flex items-center gap-2 min-w-0">
-                      <span
-                        className={`inline-flex h-7 w-7 items-center justify-center rounded-full text-[10px] font-black shrink-0 ${getTeamBadgeColor(
-                          activePartnershipGroup.team
-                        )}`}
-                      >
-                        {getInitials(p.batter1)}
-                      </span>
+                      <PlayerAvatar
+                        name={p.batter1}
+                        avatarUrl={p.batter1Avatar}
+                        size="sm"
+                        fallbackClass={getTeamBadgeColor(activePartnershipGroup.team)}
+                      />
                       <div className="min-w-0">
                         <button
                           type="button"
@@ -399,13 +405,12 @@ export function GraphsTab({ match, lastSeq, onPlayerClick }) {
                           {p.batter2Runs} ({p.batter2Balls})
                         </span>
                       </div>
-                      <span
-                        className={`inline-flex h-7 w-7 items-center justify-center rounded-full text-[10px] font-black shrink-0 ${getTeamBadgeColor(
-                          activePartnershipGroup.team
-                        )}`}
-                      >
-                        {getInitials(p.batter2)}
-                      </span>
+                      <PlayerAvatar
+                        name={p.batter2}
+                        avatarUrl={p.batter2Avatar}
+                        size="sm"
+                        fallbackClass={getTeamBadgeColor(activePartnershipGroup.team)}
+                      />
                     </div>
                   </div>
                 );

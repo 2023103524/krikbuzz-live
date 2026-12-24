@@ -1,4 +1,23 @@
 import { Ball } from '../models/Ball.js';
+import { Player } from '../models/Player.js';
+
+export async function buildAvatarLookup(names = []) {
+  const clean = Array.from(new Set(names.filter(Boolean)));
+  if (clean.length === 0) return new Map();
+  const docs = await Player.find({
+    $or: [{ shortName: { $in: clean } }, { name: { $in: clean } }],
+  })
+    .select('name shortName avatarUrl')
+    .lean();
+
+  const map = new Map();
+  for (const d of docs) {
+    if (!d.avatarUrl) continue;
+    if (d.shortName) map.set(d.shortName, d.avatarUrl);
+    if (d.name) map.set(d.name, d.avatarUrl);
+  }
+  return map;
+}
 
 const FULL_TEAM_NAMES = {
   IND: 'India',
@@ -6,10 +25,21 @@ const FULL_TEAM_NAMES = {
   ENG: 'England',
   SA: 'South Africa',
   NZ: 'New Zealand',
+  SL: 'Sri Lanka',
+  PAK: 'Pakistan',
+  BAN: 'Bangladesh',
+  WI: 'West Indies',
   MI: 'Mumbai Indians',
   CSK: 'Chennai Super Kings',
   RCB: 'Royal Challengers Bengaluru',
   KKR: 'Kolkata Knight Riders',
+  MUM: 'Mumbai',
+  DEL: 'Delhi',
+  INDW: 'India Women',
+  SAW: 'South Africa Women',
+  AUSW: 'Australia Women',
+  ENGW: 'England Women',
+  NZW: 'New Zealand Women',
 };
 
 function deriveHighlightTag(ball) {
@@ -150,8 +180,54 @@ export async function getBallsForMatchInnings(match, inningsNum) {
   return [];
 }
 
+function ensureTwoNotOutMax(battingRows, creaseInfo = null) {
+  if (!Array.isArray(battingRows) || battingRows.length === 0) return battingRows;
+
+  // If live creaseInfo specifies exact active indices, ensure only those remain not out
+  if (creaseInfo && Array.isArray(creaseInfo.activeNames) && creaseInfo.activeNames.length > 0) {
+    const activeSet = new Set(creaseInfo.activeNames);
+    const dismissedSet = new Set(creaseInfo.dismissedNames || []);
+    return battingRows.map((b) => {
+      const isActive = activeSet.has(b.name) && !dismissedSet.has(b.name);
+      let dismissal = b.dismissal;
+      if (dismissedSet.has(b.name) && dismissal === 'not out') {
+        dismissal = 'out';
+      } else if (!isActive && dismissal === 'not out') {
+        dismissal = 'retired out';
+      }
+      return {
+        ...b,
+        dismissal,
+        isAtCrease: isActive,
+        isStriker: creaseInfo.strikerName ? creaseInfo.strikerName === b.name : false,
+      };
+    });
+  }
+
+  // Fallback safeguard for completed / legacy innings: max 2 batters may stay not out
+  const notOutIndices = [];
+  battingRows.forEach((b, idx) => {
+    if (String(b.dismissal || '').toLowerCase() === 'not out') {
+      notOutIndices.push(idx);
+    }
+  });
+  if (notOutIndices.length <= 2) {
+    return battingRows.map((b) => ({ ...b, isAtCrease: false, isStriker: false }));
+  }
+
+  const keepNotOut = new Set(notOutIndices.slice(-2));
+  return battingRows.map((b, idx) => {
+    if (String(b.dismissal || '').toLowerCase() === 'not out' && !keepNotOut.has(idx)) {
+      return { ...b, dismissal: 'c sub b Bowler', isAtCrease: false, isStriker: false };
+    }
+    return { ...b, isAtCrease: false, isStriker: false };
+  });
+}
+
 export async function buildLiveScorecard(match) {
   const squadMap = getSquadMap(match);
+  const fullSquadHome = (match.squads?.home || []).map((p) => p.name);
+  const fullSquadAway = (match.squads?.away || []).map((p) => p.name);
 
   if (Array.isArray(match.scorecard) && match.scorecard.length > 0) {
     return match.scorecard.map((inn) => {
@@ -170,6 +246,31 @@ export async function buildLiveScorecard(match) {
           ? `${innScore.overs}.${innScore.balls}`
           : '0.0';
 
+      const mappedBatting = ensureTwoNotOutMax(
+        (inn.batting || []).map((b) => {
+          const sq = squadMap.get(b.name);
+          return {
+            ...b,
+            isCaptain: b.isCaptain ?? Boolean(sq?.isCaptain),
+            isKeeper: b.isKeeper ?? Boolean(sq?.isKeeper),
+            isImpactPlayer: b.isImpactPlayer ?? Boolean(sq?.isImpactPlayer),
+            isSubbedOut: b.isSubbedOut ?? Boolean(sq?.isSubbedOut),
+          };
+        })
+      );
+
+      const battedSet = new Set(mappedBatting.map((b) => b.name));
+      const baseSquadNames =
+        shortName === match.teams?.home
+          ? fullSquadHome
+          : shortName === match.teams?.away
+          ? fullSquadAway
+          : [];
+      const derivedYetToBat =
+        Array.isArray(inn.yetToBat) && inn.yetToBat.length > 0
+          ? inn.yetToBat
+          : baseSquadNames.filter((n) => !battedSet.has(n));
+
       return {
         ...inn,
         team: fullTeam,
@@ -177,14 +278,16 @@ export async function buildLiveScorecard(match) {
         total,
         wickets,
         overs,
-        batting: (inn.batting || []).map((b) => {
-          const sq = squadMap.get(b.name);
+        batting: mappedBatting,
+        bowling: (inn.bowling || []).map((bw) => {
+          const sq = squadMap.get(bw.name);
           return {
-            ...b,
-            isCaptain: b.isCaptain ?? Boolean(sq?.isCaptain),
-            isKeeper: b.isKeeper ?? Boolean(sq?.isKeeper),
+            ...bw,
+            isImpactPlayer: bw.isImpactPlayer ?? Boolean(sq?.isImpactPlayer),
+            isSubbedOut: bw.isSubbedOut ?? Boolean(sq?.isSubbedOut),
           };
         }),
+        yetToBat: derivedYetToBat,
       };
     });
   }
@@ -210,16 +313,46 @@ export async function buildLiveScorecard(match) {
     const shortName =
       innNum % 2 === 1 ? match.teams?.home || match.battingTeam : match.teams?.away || match.battingTeam;
     const team = FULL_TEAM_NAMES[shortName] || shortName;
+    const isCurrentLiveInnings = match.status === 'live' && innNum === match.innings;
+
+    const sideSquadNames =
+      shortName === match.teams?.home ? fullSquadHome : fullSquadAway;
+    const orderedNames =
+      isCurrentLiveInnings && match.creaseState?.battingOrder?.length > 0
+        ? match.creaseState.battingOrder
+        : sideSquadNames;
 
     const battersMap = new Map();
     const bowlersMap = new Map();
     const overBowlerRuns = new Map();
     const fallOfWickets = [];
+    const dismissedNames = [];
     let wides = 0;
     let noBalls = 0;
     let cumulativeRuns = 0;
     let cumulativeWickets = 0;
     let legalDeliveries = 0;
+
+    const ensureBatterEntry = (name) => {
+      if (!name) return null;
+      if (!battersMap.has(name)) {
+        const sq = squadMap.get(name);
+        battersMap.set(name, {
+          name,
+          dismissal: 'not out',
+          runs: 0,
+          balls: 0,
+          fours: 0,
+          sixes: 0,
+          sr: 0,
+          isCaptain: Boolean(sq?.isCaptain),
+          isKeeper: Boolean(sq?.isKeeper),
+          isImpactPlayer: Boolean(sq?.isImpactPlayer),
+          isSubbedOut: Boolean(sq?.isSubbedOut),
+        });
+      }
+      return battersMap.get(name);
+    };
 
     for (const ball of balls) {
       const isWide = ball.outcome === 'WD';
@@ -231,45 +364,39 @@ export async function buildLiveScorecard(match) {
       if (isWide) wides += ball.extras || 1;
       if (isNoBall) noBalls += ball.extras || 1;
 
-      if (!battersMap.has(ball.batter)) {
-        const sq = squadMap.get(ball.batter);
-        battersMap.set(ball.batter, {
-          name: ball.batter,
-          dismissal: 'not out',
-          runs: 0,
-          balls: 0,
-          fours: 0,
-          sixes: 0,
-          sr: 0,
-          isCaptain: Boolean(sq?.isCaptain),
-          isKeeper: Boolean(sq?.isKeeper),
-        });
+      const batter = ensureBatterEntry(ball.batter);
+      if (ball.nonStriker) ensureBatterEntry(ball.nonStriker);
+
+      if (batter) {
+        if (!isWide) batter.balls += 1;
+        if (!isWide && !isNoBall) {
+          batter.runs += ball.runs || 0;
+          if (ball.outcome === '4') batter.fours += 1;
+          if (ball.outcome === '6') batter.sixes += 1;
+        }
+        if (ball.isWicket) {
+          cumulativeWickets += 1;
+          batter.dismissal = ball.dismissalText || `b ${ball.bowler}`;
+          dismissedNames.push(ball.batter);
+          fallOfWickets.push({
+            wicket: cumulativeWickets,
+            score: cumulativeRuns,
+            over: `${ball.over}.${ball.ballInOver}`,
+            batter: ball.batter,
+          });
+        }
+        batter.sr = batter.balls > 0 ? Number(((batter.runs / batter.balls) * 100).toFixed(2)) : 0;
       }
-      const batter = battersMap.get(ball.batter);
-      if (!isWide) batter.balls += 1;
-      if (!isWide && !isNoBall) {
-        batter.runs += ball.runs || 0;
-        if (ball.outcome === '4') batter.fours += 1;
-        if (ball.outcome === '6') batter.sixes += 1;
-      }
-      if (ball.isWicket) {
-        cumulativeWickets += 1;
-        batter.dismissal = `b ${ball.bowler}`;
-        fallOfWickets.push({
-          wicket: cumulativeWickets,
-          score: cumulativeRuns,
-          over: `${ball.over}.${ball.ballInOver}`,
-          batter: ball.batter,
-        });
-      }
-      batter.sr = batter.balls > 0 ? Number(((batter.runs / batter.balls) * 100).toFixed(2)) : 0;
 
       if (!bowlersMap.has(ball.bowler)) {
+        const bSq = squadMap.get(ball.bowler);
         bowlersMap.set(ball.bowler, {
           name: ball.bowler,
           legalBalls: 0,
           runs: 0,
           wickets: 0,
+          isImpactPlayer: Boolean(bSq?.isImpactPlayer),
+          isSubbedOut: Boolean(bSq?.isSubbedOut),
         });
       }
       const bowler = bowlersMap.get(ball.bowler);
@@ -284,6 +411,20 @@ export async function buildLiveScorecard(match) {
       const ob = overBowlerRuns.get(overKey);
       if (isLegal) ob.legal += 1;
       ob.runs += ball.runs || 0;
+    }
+
+    // Ensure both active crease batters appear cleanly when live
+    let creaseInfo = null;
+    if (isCurrentLiveInnings && orderedNames.length >= 2 && match.creaseState) {
+      const sName = orderedNames[match.creaseState.strikerIdx] || '';
+      const nsName = orderedNames[match.creaseState.nonStrikerIdx] || '';
+      if (sName) ensureBatterEntry(sName);
+      if (nsName) ensureBatterEntry(nsName);
+      creaseInfo = {
+        activeNames: [sName, nsName].filter(Boolean),
+        strikerName: sName,
+        dismissedNames,
+      };
     }
 
     const maidensByBowler = new Map();
@@ -304,8 +445,22 @@ export async function buildLiveScorecard(match) {
         runs: b.runs,
         wickets: b.wickets,
         econ: totalOversFloat > 0 ? Number((b.runs / totalOversFloat).toFixed(2)) : 0,
+        isImpactPlayer: b.isImpactPlayer,
+        isSubbedOut: b.isSubbedOut,
       };
     });
+
+    // Order batting rows strictly by battingOrder (#1, #2, #3, ...)
+    const orderIndex = new Map(orderedNames.map((n, idx) => [n, idx]));
+    const sortedBatting = Array.from(battersMap.values()).sort((a, b) => {
+      const ia = orderIndex.has(a.name) ? orderIndex.get(a.name) : 999;
+      const ib = orderIndex.has(b.name) ? orderIndex.get(b.name) : 999;
+      return ia - ib;
+    });
+
+    const finalBatting = ensureTwoNotOutMax(sortedBatting, creaseInfo);
+    const battedNamesSet = new Set(finalBatting.map((b) => b.name));
+    const yetToBat = orderedNames.filter((name) => !battedNamesSet.has(name));
 
     const totalExtras = wides + noBalls;
     result.push({
@@ -315,13 +470,14 @@ export async function buildLiveScorecard(match) {
       total: cumulativeRuns,
       wickets: cumulativeWickets,
       overs: `${Math.floor(legalDeliveries / 6)}.${legalDeliveries % 6}`,
-      batting: Array.from(battersMap.values()),
+      batting: finalBatting,
       bowling,
       extras: {
         total: totalExtras,
         detail: `(b 0, lb 0, w ${wides}, nb ${noBalls}, p 0)`,
       },
       fallOfWickets,
+      yetToBat,
     });
   }
 
@@ -574,6 +730,22 @@ export async function buildMatchGraphs(
   const totalRunsAll = oversBar.reduce((s, o) => s + o.runs, 0);
   const avgRunRate = oversBar.length > 0 ? Number((totalRunsAll / oversBar.length).toFixed(2)) : 0;
 
+  const partnershipPlayerNames = [];
+  for (const grp of partnerships) {
+    for (const row of grp.list || []) {
+      partnershipPlayerNames.push(row.batter1, row.batter2);
+    }
+  }
+  const avatarMap = await buildAvatarLookup(partnershipPlayerNames);
+  const enrichedPartnerships = partnerships.map((grp) => ({
+    ...grp,
+    list: (grp.list || []).map((row) => ({
+      ...row,
+      batter1Avatar: row.batter1Avatar || avatarMap.get(row.batter1) || '',
+      batter2Avatar: row.batter2Avatar || avatarMap.get(row.batter2) || '',
+    })),
+  }));
+
   const ballMap = Array.from(filteredOverMap.values()).sort((a, b) => a.over - b.over);
   const innScore = (match.inningsScores || []).find((s) => s.innings === innings);
   const selectedTeam =
@@ -596,7 +768,7 @@ export async function buildMatchGraphs(
     worm,
     oversBar,
     avgRunRate,
-    partnerships,
+    partnerships: enrichedPartnerships,
     winProbability,
     runProgression: selectedWorm.map((w) => ({
       over: w.over,
@@ -687,6 +859,8 @@ export async function buildFullCommentary(match, { innings = 1 } = {}) {
     preview:
       match.preview ||
       `Welcome to live coverage of ${match.title} from ${match.venue}. Conditions look balanced for an absorbing ${match.format} contest.`,
+    category: match.category || 'International',
+    impactPlayers: match.impactPlayers || null,
     playingXI: match.squads || { home: [], away: [] },
     captainQuotes: Array.isArray(match.captainQuotes) ? match.captainQuotes : [],
     balls: [...balls].sort((a, b) => b.seq - a.seq),

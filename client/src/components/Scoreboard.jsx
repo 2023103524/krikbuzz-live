@@ -1,6 +1,5 @@
 import { getFormatBadgeClass, getOutcomeBadgeClass } from '../config.js';
-
-const DEMO_FORMATS = ['T20', 'ODI', 'TEST'];
+import { TeamFlag, getFullTeamName } from './common/TeamFlag.jsx';
 
 function calculateRunRate(score) {
   if (!score) {
@@ -29,7 +28,7 @@ function buildChaseEquation(match) {
   } · RRR ${rrr}`;
 }
 
-export function Scoreboard({ match, lastSeq, onSwitchFormat, switchingFormat }) {
+export function Scoreboard({ match }) {
   if (!match) {
     return (
       <section className="sticky top-0 z-10 bg-white border-b border-gray-200 shadow-sm px-4 py-4 animate-pulse">
@@ -81,8 +80,9 @@ export function Scoreboard({ match, lastSeq, onSwitchFormat, switchingFormat }) 
       {priorInnings.length > 0 && (
         <div className="mb-1.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-gray-500">
           {priorInnings.map((inn) => (
-            <span key={`prior-${inn.innings}`} className="tabular-nums">
-              <strong className="text-gray-700">{inn.team}</strong> {inn.runs}/{inn.wickets} (
+            <span key={`prior-${inn.innings}`} className="tabular-nums inline-flex items-center gap-1">
+              <TeamFlag team={inn.team} />
+              <strong className="text-gray-700">{getFullTeamName(inn.team)}</strong> {inn.runs}/{inn.wickets} (
               {inn.overs}.{inn.balls})
             </span>
           ))}
@@ -90,9 +90,10 @@ export function Scoreboard({ match, lastSeq, onSwitchFormat, switchingFormat }) 
       )}
 
       <div className="flex items-baseline justify-between gap-3">
-        <div className="flex items-baseline gap-2 min-w-0">
-          <span className="text-sm font-bold uppercase tracking-wide text-gray-700">
-            {match.battingTeam}
+        <div className="flex items-center gap-2 min-w-0">
+          <TeamFlag team={match.battingTeam} />
+          <span className="text-sm font-bold text-gray-800 truncate">
+            {getFullTeamName(match.battingTeam)}
           </span>
           <span className="text-3xl font-extrabold tracking-tight text-gray-900 tabular-nums">
             {runs}/{wickets}
@@ -144,31 +145,13 @@ export function Scoreboard({ match, lastSeq, onSwitchFormat, switchingFormat }) 
           )}
         </div>
 
-        <div className="flex items-center gap-1.5 shrink-0">
-          {match.matchId === 'demo' && onSwitchFormat && (
-            <div className="inline-flex rounded-full bg-gray-100 p-0.5 border border-gray-200">
-              {DEMO_FORMATS.map((fmt) => {
-                const active = (match.format || 'T20') === fmt;
-                return (
-                  <button
-                    key={fmt}
-                    type="button"
-                    disabled={switchingFormat || active}
-                    onClick={() => onSwitchFormat(fmt)}
-                    className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold transition ${
-                      active
-                        ? 'bg-krik-green text-white'
-                        : 'text-gray-600 hover:text-gray-900'
-                    }`}
-                  >
-                    {fmt}
-                  </button>
-                );
-              })}
-            </div>
-          )}
-
-        </div>
+        <span
+          className={`px-2 py-0.5 rounded-full text-[10px] font-bold border shrink-0 ${getFormatBadgeClass(
+            match.format || 'T20'
+          )}`}
+        >
+          {match.format || 'T20'}
+        </span>
       </div>
     </section>
   );

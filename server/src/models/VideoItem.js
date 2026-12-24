@@ -23,6 +23,21 @@ const videoItemSchema = new mongoose.Schema(
       default: '',
       trim: true,
     },
+    youtubeId: {
+      type: String,
+      default: '',
+      trim: true,
+    },
+    youtubeUrl: {
+      type: String,
+      default: '',
+      trim: true,
+    },
+    channelName: {
+      type: String,
+      default: '',
+      trim: true,
+    },
     category: {
       type: String,
       default: 'Highlights',

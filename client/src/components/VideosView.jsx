@@ -1,6 +1,41 @@
 import { useEffect, useState } from 'react';
 import { API_URL, formatRelativeTime } from '../config.js';
 
+function VideoCardImage({ video }) {
+  const [imgError, setImgError] = useState(false);
+  const src =
+    video.thumbnailUrl ||
+    (video.youtubeId ? `https://img.youtube.com/vi/${video.youtubeId}/hqdefault.jpg` : '');
+
+  return (
+    <div className="relative w-full h-36 bg-gradient-to-br from-slate-800 via-emerald-900 to-slate-900 overflow-hidden rounded-t flex items-center justify-center">
+      {src && !imgError && (
+        <img
+          src={src}
+          alt={video.title}
+          loading="lazy"
+          onError={() => setImgError(true)}
+          className="w-full h-full object-cover rounded-t"
+        />
+      )}
+      <span className="absolute inset-0 bg-black/20 group-hover:bg-black/30 transition" />
+      <span className="relative z-10 inline-flex h-11 w-11 items-center justify-center rounded-full bg-black/60 text-white text-base group-hover:bg-[#009270] transition">
+        ▶
+      </span>
+      <span
+        className={`absolute bottom-2 right-2 z-10 rounded px-1.5 py-0.5 text-[10px] font-bold text-white ${
+          video.duration === 'LIVE' ? 'bg-red-600' : 'bg-black/75'
+        }`}
+      >
+        {video.duration}
+      </span>
+      <span className="absolute top-2 left-2 z-10 rounded bg-black/55 px-2 py-0.5 text-[10px] font-bold uppercase text-white">
+        {video.category}
+      </span>
+    </div>
+  );
+}
+
 export function VideosView({ onSelectVideo }) {
   const [videos, setVideos] = useState([]);
   const [category, setCategory] = useState('All');
@@ -62,28 +97,15 @@ export function VideosView({ onSelectVideo }) {
               onClick={() => onSelectVideo(video)}
               className="text-left group rounded-lg bg-white border border-gray-200 overflow-hidden shadow-sm hover:border-[#009270] transition flex flex-col"
             >
-              <div className="relative h-36 bg-gradient-to-br from-slate-800 via-emerald-900 to-slate-900 flex items-center justify-center">
-                <span className="inline-flex h-11 w-11 items-center justify-center rounded-full bg-black/50 text-white text-base group-hover:bg-[#009270] transition">
-                  ▶
-                </span>
-                <span
-                  className={`absolute bottom-2 right-2 rounded px-1.5 py-0.5 text-[10px] font-bold text-white ${
-                    video.duration === 'LIVE' ? 'bg-red-600' : 'bg-black/75'
-                  }`}
-                >
-                  {video.duration}
-                </span>
-                <span className="absolute top-2 left-2 rounded bg-white/15 px-2 py-0.5 text-[10px] font-bold uppercase text-white">
-                  {video.category}
-                </span>
-              </div>
+              <VideoCardImage video={video} />
               <div className="p-3 flex-1 flex flex-col justify-between">
-                <h3 className="text-xs sm:text-sm font-bold text-gray-900 leading-snug mb-1.5">
+                <h3 className="text-xs sm:text-sm font-bold text-gray-900 leading-snug mb-1">
                   {video.title}
                 </h3>
-                <span className="text-[11px] text-gray-400">
-                  {formatRelativeTime(video.publishedAt)}
-                </span>
+                <div className="flex items-center justify-between gap-2 text-[11px] text-gray-500 mt-1">
+                  <span>{video.channelName || 'Cricket Video'}</span>
+                  <span className="text-gray-400">{formatRelativeTime(video.publishedAt)}</span>
+                </div>
               </div>
             </button>
           ))}

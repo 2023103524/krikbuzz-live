@@ -58,8 +58,12 @@ export function useMatchSocket(matchId) {
   const retryIndexRef = useRef(0);
   const unmountedRef = useRef(false);
 
-  const updateLastSeq = useCallback((nextSeq) => {
-    if (typeof nextSeq === 'number' && Number.isFinite(nextSeq) && nextSeq > lastSeqRef.current) {
+  const updateLastSeq = useCallback((nextSeq, force = false) => {
+    if (
+      typeof nextSeq === 'number' &&
+      Number.isFinite(nextSeq) &&
+      (force || nextSeq > lastSeqRef.current)
+    ) {
       lastSeqRef.current = nextSeq;
       setLastSeq(nextSeq);
     }
@@ -162,17 +166,30 @@ export function useMatchSocket(matchId) {
           updateLastSeq(payload.lastSeq);
         }
       } else if (payload.type === 'match_reset') {
-        if (payload.match) {
-          setMatch(payload.match);
-        }
-        const resetSeq = typeof payload.lastSeq === 'number' ? payload.lastSeq : lastSeqRef.current;
-        const divider = {
-          isDivider: true,
-          seq: resetSeq + 0.5,
-          message: 'Match reset — New cycle starting',
-        };
-        setBalls((prev) => mergeBalls(prev, [divider]));
-        updateLastSeq(resetSeq);
+        const resetSeq = typeof payload.seq === 'number' ? payload.seq : 0;
+        const resetScore = payload.score || { runs: 0, wickets: 0, overs: 0, balls: 0 };
+        const resetInnings = payload.currentInnings || 1;
+        setMatch((prev) =>
+          payload.match
+            ? { ...payload.match, lastSeq: resetSeq }
+            : prev
+            ? {
+                ...prev,
+                status: payload.status || 'live',
+                innings: resetInnings,
+                battingTeam: prev.teams?.home || 'IND',
+                score: resetScore,
+                target: null,
+                resultSummary: '',
+                inningsScores: [],
+                scorecard: [],
+                lastSixBalls: [],
+                lastSeq: resetSeq,
+              }
+            : null
+        );
+        setBalls([]);
+        updateLastSeq(resetSeq, true);
         setLastUpdated(Date.now());
       } else if (payload.type === 'chat_message') {
         if (payload.message) {

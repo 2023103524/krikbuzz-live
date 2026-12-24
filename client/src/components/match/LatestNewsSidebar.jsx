@@ -21,8 +21,8 @@ export function LatestNewsSidebar({ onSelectArticle, onViewAll }) {
 
   return (
     <aside className="rounded-lg bg-white border border-gray-200 shadow-sm overflow-hidden">
-      <div className="px-4 py-3 border-b border-gray-100 flex items-center justify-between">
-        <h2 className="text-xs font-extrabold uppercase tracking-wider text-[#009270]">
+      <div className="px-3.5 py-2.5 border-b border-gray-100 flex items-center justify-between">
+        <h2 className="text-[13px] font-bold uppercase tracking-wide text-[#009270]">
           LATEST NEWS
         </h2>
         {onViewAll && (

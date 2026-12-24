@@ -23,9 +23,9 @@ export function MatchSubTabs({ activeTab, onTabChange }) {
             key={tab.id}
             type="button"
             onClick={() => onTabChange(tab.id)}
-            className={`px-3 py-2.5 text-xs sm:text-[13px] font-bold whitespace-nowrap border-b-2 transition shrink-0 ${
+            className={`px-3 py-2.5 text-[13px] font-medium whitespace-nowrap border-b-2 transition shrink-0 ${
               isActive
-                ? 'border-[#009270] text-[#009270]'
+                ? 'border-[#009270] text-[#009270] font-bold'
                 : 'border-transparent text-gray-600 hover:text-gray-900'
             }`}
           >

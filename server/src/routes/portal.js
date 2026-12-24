@@ -31,6 +31,8 @@ const TEAM_LABELS = {
   CSK: 'Chennai Super Kings',
   RCB: 'Royal Challengers Bengaluru',
   KKR: 'Kolkata Knight Riders',
+  MUM: 'Mumbai',
+  DEL: 'Delhi',
   INDW: 'India Women',
   AUSW: 'Australia Women',
   ENGW: 'England Women',

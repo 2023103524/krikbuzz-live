@@ -4,6 +4,7 @@ import { Ball } from '../models/Ball.js';
 import { VALID_FORMATS } from '../services/formatRules.js';
 import { switchDemoFormat } from '../services/ballSimulator.js';
 import {
+  buildAvatarLookup,
   buildLiveScorecard,
   buildOversSummary,
   buildMatchGraphs,
@@ -70,6 +71,13 @@ router.get('/:matchId', async (req, res) => {
       .lean();
     if (!match) {
       return res.status(404).json({ error: 'Match not found' });
+    }
+    if (match.playerOfTheMatch?.name && !match.playerOfTheMatch.avatarUrl) {
+      const avatarMap = await buildAvatarLookup([match.playerOfTheMatch.name]);
+      const avatarUrl = avatarMap.get(match.playerOfTheMatch.name) || '';
+      if (avatarUrl) {
+        match.playerOfTheMatch = { ...match.playerOfTheMatch, avatarUrl };
+      }
     }
     return res.status(200).json(match);
   } catch (_err) {
@@ -149,10 +157,19 @@ router.get('/:matchId/squads', async (req, res) => {
     if (!match) {
       return res.status(404).json({ error: 'Match not found' });
     }
+    const home = match.squads?.home || [];
+    const away = match.squads?.away || [];
+    const avatarMap = await buildAvatarLookup([
+      ...home.map((p) => p.name),
+      ...away.map((p) => p.name),
+    ]);
     return res.status(200).json({
       matchId: match.matchId,
       teams: match.teams,
-      squads: match.squads || { home: [], away: [] },
+      squads: {
+        home: home.map((p) => ({ ...p, avatarUrl: p.avatarUrl || avatarMap.get(p.name) || '' })),
+        away: away.map((p) => ({ ...p, avatarUrl: p.avatarUrl || avatarMap.get(p.name) || '' })),
+      },
     });
   } catch (_err) {
     return res.status(500).json({ error: 'Failed to load squads' });

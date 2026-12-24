@@ -21,6 +21,12 @@ export function OversTab({ match, lastSeq }) {
   }
 
   useEffect(() => {
+    if (selectedInnings > totalInn) {
+      setSelectedInnings(1);
+    }
+  }, [selectedInnings, totalInn]);
+
+  useEffect(() => {
     let cancelled = false;
     setLoading(true);
     fetch(

@@ -96,10 +96,10 @@ async function start() {
   await ensureDemoMatch();
   await ensurePortalData();
   await ensurePlayers();
+  await startBallSimulator();
 
   server.listen(PORT, () => {
     console.log(`krikbuzz-live-api listening on port ${PORT}`);
-    startBallSimulator();
   });
 }
 

@@ -17,7 +17,7 @@ export function MatchHeader({ match }) {
   return (
     <div className="px-4 pt-4 pb-3 border-b border-gray-200 bg-white">
       <div className="flex flex-wrap items-start justify-between gap-2 mb-1.5">
-        <h1 className="text-base sm:text-lg font-extrabold text-gray-900 leading-snug">
+        <h1 className="text-[18px] font-bold text-gray-900 leading-snug">
           {home} vs {away}, {match.title} - Commentary
         </h1>
 
@@ -27,7 +27,7 @@ export function MatchHeader({ match }) {
         </span>
       </div>
 
-      <p className="text-xs text-gray-500 leading-relaxed">
+      <p className="text-[12px] text-gray-600 leading-relaxed">
         <strong className="text-gray-700">Series:</strong>{' '}
         {match.series || `${home} vs ${away}`}
         {' · '}

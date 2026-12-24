@@ -44,6 +44,16 @@ const ballSchema = new mongoose.Schema(
       required: true,
       trim: true,
     },
+    nonStriker: {
+      type: String,
+      default: '',
+      trim: true,
+    },
+    dismissalText: {
+      type: String,
+      default: '',
+      trim: true,
+    },
     bowler: {
       type: String,
       required: true,

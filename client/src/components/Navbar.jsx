@@ -2,7 +2,7 @@ import { useAuth } from '../context/AuthContext.jsx';
 import { NavHistoryButtons } from './NavHistoryButtons.jsx';
 
 const NAV_ITEMS = [
-  { id: 'live', label: 'Live Scores' },
+  { id: 'live_scores', label: 'Live Scores' },
   { id: 'schedule', label: 'Schedule' },
   { id: 'archives', label: 'Archives' },
   { id: 'news', label: 'News' },
@@ -60,7 +60,7 @@ export function Navbar({
     <header className="sticky top-0 z-30 shadow-sm">
       {/* Top Cricbuzz Green Brand & Navigation Bar */}
       <div className="bg-[#009270] text-white">
-        <div className="max-w-7xl mx-auto px-3 sm:px-4">
+        <div className="max-w-[980px] mx-auto px-2 sm:px-3">
           <div className="flex items-center justify-between gap-2 h-12">
             <div className="flex items-center gap-2 shrink-0">
               <NavHistoryButtons
@@ -85,16 +85,18 @@ export function Navbar({
 
             <nav
               aria-label="Primary Navigation"
-              className="hidden lg:flex items-center gap-1 overflow-x-auto"
+              className="hidden lg:flex items-center gap-0.5 overflow-x-auto no-scrollbar"
             >
               {NAV_ITEMS.map((item) => {
-                const isActive = activeSection === item.id;
+                const isActive =
+                  activeSection === item.id ||
+                  (item.id === 'live_scores' && activeSection === 'live');
                 return (
                   <button
                     key={item.id}
                     type="button"
                     onClick={() => onSelectSection(item.id)}
-                    className={`px-2.5 py-1.5 rounded text-[13px] font-semibold whitespace-nowrap transition ${
+                    className={`px-2 py-1.5 rounded text-[13px] font-medium whitespace-nowrap transition ${
                       isActive ? 'bg-[#007358] text-white' : 'text-emerald-50 hover:bg-white/10'
                     }`}
                   >
@@ -146,7 +148,9 @@ export function Navbar({
             className="flex lg:hidden items-center gap-1 overflow-x-auto no-scrollbar pb-2 -mx-1 px-1"
           >
             {NAV_ITEMS.map((item) => {
-              const isActive = activeSection === item.id;
+              const isActive =
+                activeSection === item.id ||
+                (item.id === 'live_scores' && activeSection === 'live');
               return (
                 <button
                   key={item.id}
@@ -166,8 +170,8 @@ export function Navbar({
 
       {/* Dark Charcoal Sub-Navbar Match Ticker */}
       <div className="bg-[#4A4A4A] text-white border-b border-black/15">
-        <div className="max-w-7xl mx-auto px-3 sm:px-4 h-9 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 min-w-0 flex-1 overflow-x-auto no-scrollbar">
+        <div className="max-w-[980px] mx-auto px-2 sm:px-3 h-9 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0 flex-1 overflow-x-auto whitespace-nowrap no-scrollbar">
             <span className="bg-[#333333] text-gray-200 px-2 py-0.5 rounded text-[10px] font-extrabold tracking-wider shrink-0">
               MATCHES
             </span>

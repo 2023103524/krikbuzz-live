@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { API_URL, getFormatBadgeClass } from '../config.js';
+import { TeamFlag, getFullTeamName } from './common/TeamFlag.jsx';
 
 function formatMatchDate(isoDate) {
   const date = new Date(isoDate);
@@ -127,10 +128,11 @@ export function CompletedMatches({ formatFilter, onSelectMatch }) {
                   key={`${match.matchId}-inn-${inn.innings}`}
                   className="flex items-center justify-between gap-2 text-xs"
                 >
-                  <span className="font-bold text-gray-800">
-                    {inn.team}
+                  <span className="font-bold text-gray-800 inline-flex items-center gap-1.5">
+                    <TeamFlag team={inn.team} />
+                    <span>{getFullTeamName(inn.team)}</span>
                     {match.format === 'TEST' ? (
-                      <span className="ml-1 font-normal text-gray-400">
+                      <span className="font-normal text-gray-400">
                         (Inn {inn.innings})
                       </span>
                     ) : null}

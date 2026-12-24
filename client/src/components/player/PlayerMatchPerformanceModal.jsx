@@ -1,14 +1,6 @@
 import { useEffect, useState } from 'react';
 import { API_URL, getOutcomeBadgeClass, getTeamBadgeColor } from '../../config.js';
-
-function getInitials(name = '') {
-  return name
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((p) => p[0]?.toUpperCase() || '')
-    .join('');
-}
+import { PlayerAvatar } from './PlayerAvatar.jsx';
 
 export function PlayerMatchPerformanceModal({
   playerName,
@@ -74,9 +66,11 @@ export function PlayerMatchPerformanceModal({
       >
         <div className="px-4 py-3 border-b border-gray-200 flex items-center justify-between gap-3 bg-gray-50">
           <div className="flex items-center gap-3 min-w-0">
-            <span className="inline-flex h-10 w-10 items-center justify-center rounded-full bg-[#009270] text-white text-xs font-black shrink-0">
-              {getInitials(player?.name || playerName)}
-            </span>
+            <PlayerAvatar
+              name={player?.name || playerName}
+              avatarUrl={player?.avatarUrl}
+              size="md"
+            />
             <div className="min-w-0">
               <h2 className="text-sm sm:text-base font-extrabold text-gray-900 truncate">
                 {player?.name || playerName}

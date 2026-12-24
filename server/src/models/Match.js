@@ -19,6 +19,8 @@ const squadPlayerSchema = new mongoose.Schema(
     role: { type: String, default: 'Batter', trim: true },
     isCaptain: { type: Boolean, default: false },
     isKeeper: { type: Boolean, default: false },
+    isImpactPlayer: { type: Boolean, default: false },
+    isSubbedOut: { type: Boolean, default: false },
   },
   { _id: false }
 );
@@ -34,6 +36,10 @@ const scorecardBatterSchema = new mongoose.Schema(
     sr: { type: Number, default: 0 },
     isCaptain: { type: Boolean, default: false },
     isKeeper: { type: Boolean, default: false },
+    isImpactPlayer: { type: Boolean, default: false },
+    isSubbedOut: { type: Boolean, default: false },
+    isAtCrease: { type: Boolean, default: false },
+    isStriker: { type: Boolean, default: false },
   },
   { _id: false }
 );
@@ -55,6 +61,8 @@ const scorecardBowlerSchema = new mongoose.Schema(
     runs: { type: Number, default: 0 },
     wickets: { type: Number, default: 0 },
     econ: { type: Number, default: 0 },
+    isImpactPlayer: { type: Boolean, default: false },
+    isSubbedOut: { type: Boolean, default: false },
   },
   { _id: false }
 );
@@ -84,6 +92,24 @@ const scorecardInningsSchema = new mongoose.Schema(
       detail: { type: String, default: '' },
     },
     fallOfWickets: { type: [fallOfWicketSchema], default: [] },
+    yetToBat: { type: [String], default: [] },
+  },
+  { _id: false }
+);
+
+const impactPlayerSubSchema = new mongoose.Schema(
+  {
+    in: {
+      name: { type: String, default: '', trim: true },
+      role: { type: String, default: '', trim: true },
+    },
+    out: {
+      name: { type: String, default: '', trim: true },
+      role: { type: String, default: '', trim: true },
+    },
+    innings: { type: Number, default: 0 },
+    over: { type: String, default: '', trim: true },
+    applied: { type: Boolean, default: false },
   },
   { _id: false }
 );
@@ -105,6 +131,11 @@ const matchSchema = new mongoose.Schema(
       type: String,
       default: '',
       trim: true,
+    },
+    category: {
+      type: String,
+      enum: ['International', 'League', 'Domestic', 'Women'],
+      default: 'International',
     },
     teams: {
       home: { type: String, required: true, trim: true },
@@ -151,6 +182,17 @@ const matchSchema = new mongoose.Schema(
       wickets: { type: Number, default: 0 },
       overs: { type: Number, default: 0 },
       balls: { type: Number, default: 0 },
+    },
+    creaseState: {
+      battingOrder: { type: [String], default: [] },
+      strikerIdx: { type: Number, default: 0 },
+      nonStrikerIdx: { type: Number, default: 1 },
+      nextBatterIdx: { type: Number, default: 2 },
+      dismissedIndices: { type: [Number], default: [] },
+    },
+    impactPlayers: {
+      home: { type: impactPlayerSubSchema, default: () => ({}) },
+      away: { type: impactPlayerSubSchema, default: () => ({}) },
     },
     target: {
       type: Number,

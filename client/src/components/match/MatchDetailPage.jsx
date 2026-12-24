@@ -19,21 +19,12 @@ import { BallFeed } from '../BallFeed.jsx';
 import { PredictionsPanel } from '../PredictionsPanel.jsx';
 import { ChatPanel } from '../ChatPanel.jsx';
 import { AskPanel } from '../AskPanel.jsx';
-
-const DEMO_FORMATS = ['T20', 'ODI', 'TEST'];
+import { PlayerAvatar } from '../player/PlayerAvatar.jsx';
+import { TeamFlag, getFullTeamName } from '../common/TeamFlag.jsx';
 
 function calculateCrr(score) {
   const totalOvers = (score?.overs || 0) + (score?.balls || 0) / 6;
   return totalOvers > 0 ? ((score?.runs || 0) / totalOvers).toFixed(2) : '0.00';
-}
-
-function getInitials(name = '') {
-  return name
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((p) => p[0]?.toUpperCase() || '')
-    .join('');
 }
 
 export function MatchDetailPage({
@@ -103,7 +94,7 @@ export function MatchDetailPage({
 
   if (!match) {
     return (
-      <div className="max-w-6xl mx-auto px-3 sm:px-4 py-6">
+      <div className="max-w-[980px] mx-auto px-2 sm:px-3 py-4">
         <div className="rounded-lg bg-white border border-gray-200 p-8 text-center text-xs text-gray-500">
           Loading match centre...
         </div>
@@ -119,8 +110,8 @@ export function MatchDetailPage({
       : [];
 
   return (
-    <div className="max-w-6xl mx-auto px-3 sm:px-4 py-4">
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+    <div className="max-w-[980px] mx-auto px-2 sm:px-3 py-3">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
         {/* Left / Main Column */}
         <div className="lg:col-span-8 rounded-lg border border-gray-200 bg-white shadow-sm overflow-hidden">
           <MatchHeader match={match} />
@@ -199,25 +190,13 @@ export function MatchDetailPage({
                     : 'Match Yet to Start'}
                 </p>
 
-                {isDemo && (
-                  <div className="inline-flex rounded-full bg-gray-100 p-0.5 border border-gray-200">
-                    {DEMO_FORMATS.map((fmt) => (
-                      <button
-                        key={fmt}
-                        type="button"
-                        disabled={switchingFormat || (match.format || 'T20') === fmt}
-                        onClick={() => onSwitchFormat(fmt)}
-                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold transition ${
-                          (match.format || 'T20') === fmt
-                            ? 'bg-[#009270] text-white'
-                            : 'text-gray-600 hover:text-gray-900'
-                        }`}
-                      >
-                        {fmt}
-                      </button>
-                    ))}
-                  </div>
-                )}
+                <span
+                  className={`px-2 py-0.5 rounded text-[10px] font-bold border shrink-0 ${getFormatBadgeClass(
+                    match.format || 'T20'
+                  )}`}
+                >
+                  {match.format || 'T20'}
+                </span>
               </div>
 
               {/* Big Stacked Team Scores */}
@@ -227,16 +206,10 @@ export function MatchDetailPage({
                     key={`big-inn-${inn.innings}`}
                     className="flex items-center justify-between gap-3"
                   >
-                    <div className="flex items-center gap-2">
-                      <span
-                        className={`inline-flex h-6 w-10 items-center justify-center rounded text-xs font-extrabold ${getTeamBadgeColor(
-                          inn.team
-                        )}`}
-                      >
-                        {inn.team}
-                      </span>
-                      <span className="text-sm font-bold text-gray-700">
-                        {inn.team}
+                    <div className="flex items-center gap-2.5">
+                      <TeamFlag team={inn.team} />
+                      <span className="text-sm font-bold text-gray-800">
+                        {getFullTeamName(inn.team)}
                         {match.format === 'TEST' ? ` (Inn ${inn.innings})` : ''}
                       </span>
                     </div>
@@ -251,16 +224,10 @@ export function MatchDetailPage({
 
                 {match.status === 'live' && (
                   <div className="flex items-center justify-between gap-3 pt-1">
-                    <div className="flex items-center gap-2">
-                      <span
-                        className={`inline-flex h-7 w-11 items-center justify-center rounded text-xs font-extrabold ${getTeamBadgeColor(
-                          match.battingTeam
-                        )}`}
-                      >
-                        {match.battingTeam}
-                      </span>
+                    <div className="flex items-center gap-2.5">
+                      <TeamFlag team={match.battingTeam} />
                       <span className="text-base font-extrabold text-gray-900">
-                        {match.battingTeam}
+                        {getFullTeamName(match.battingTeam)}
                       </span>
                     </div>
                     <div className="text-right">
@@ -309,9 +276,12 @@ export function MatchDetailPage({
               {match.status === 'completed' && match.playerOfTheMatch?.name && (
                 <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-3 flex items-center justify-between gap-3">
                   <div className="flex items-center gap-3">
-                    <span className="inline-flex h-10 w-10 items-center justify-center rounded-full bg-amber-400 text-amber-950 font-black text-xs shrink-0">
-                      {getInitials(match.playerOfTheMatch.name)}
-                    </span>
+                    <PlayerAvatar
+                      name={match.playerOfTheMatch.name}
+                      avatarUrl={match.playerOfTheMatch.avatarUrl}
+                      size="md"
+                      fallbackClass="bg-amber-400 text-amber-950"
+                    />
                     <div>
                       <p className="text-[10px] font-extrabold uppercase tracking-wider text-amber-800">
                         Player of the Match
@@ -381,30 +351,54 @@ export function MatchDetailPage({
                   </button>
                 </div>
                 <div className="flex gap-2.5 overflow-x-auto no-scrollbar pb-1">
-                  {(videos || []).slice(0, 4).map((v) => (
-                    <button
-                      key={v.videoId}
-                      type="button"
-                      onClick={() => onSelectVideo(v)}
-                      className="w-48 shrink-0 text-left rounded-lg border border-gray-200 overflow-hidden hover:border-[#009270] transition"
-                    >
-                      <div className="relative h-24 bg-gradient-to-br from-slate-900 to-emerald-950 flex items-center justify-center">
-                        <span className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-black/55 text-white text-xs">
-                          ▶
-                        </span>
-                        <span
-                          className={`absolute bottom-1.5 right-1.5 rounded px-1 py-0.5 text-[9px] font-bold text-white ${
-                            v.duration === 'LIVE' ? 'bg-red-600' : 'bg-black/75'
-                          }`}
-                        >
-                          {v.duration}
-                        </span>
-                      </div>
-                      <p className="p-2 text-[11px] font-bold text-gray-800 line-clamp-2">
-                        {v.title}
-                      </p>
-                    </button>
-                  ))}
+                  {(videos || []).slice(0, 4).map((v) => {
+                    const thumb =
+                      v.thumbnailUrl ||
+                      (v.youtubeId
+                        ? `https://img.youtube.com/vi/${v.youtubeId}/hqdefault.jpg`
+                        : '');
+                    return (
+                      <button
+                        key={v.videoId}
+                        type="button"
+                        onClick={() => onSelectVideo(v)}
+                        className="w-56 shrink-0 text-left group rounded-lg border border-gray-200 overflow-hidden hover:border-[#009270] transition"
+                      >
+                        <div className="relative h-36 bg-gradient-to-br from-slate-900 to-emerald-950 overflow-hidden rounded-t flex items-center justify-center">
+                          {thumb && (
+                            <img
+                              src={thumb}
+                              alt={v.title}
+                              loading="lazy"
+                              onError={(e) => {
+                                e.currentTarget.style.display = 'none';
+                              }}
+                              className="w-full h-36 object-cover rounded-t"
+                            />
+                          )}
+                          <span className="absolute inset-0 bg-black/20 group-hover:bg-black/30 transition" />
+                          <span className="relative z-10 inline-flex h-9 w-9 items-center justify-center rounded-full bg-black/60 text-white text-xs group-hover:bg-[#009270] transition">
+                            ▶
+                          </span>
+                          <span
+                            className={`absolute bottom-1.5 right-1.5 z-10 rounded px-1 py-0.5 text-[9px] font-bold text-white ${
+                              v.duration === 'LIVE' ? 'bg-red-600' : 'bg-black/75'
+                            }`}
+                          >
+                            {v.duration}
+                          </span>
+                        </div>
+                        <div className="p-2 space-y-0.5">
+                          <p className="text-[11px] font-bold text-gray-800 line-clamp-2">
+                            {v.title}
+                          </p>
+                          {v.channelName && (
+                            <p className="text-[10px] text-gray-500 truncate">{v.channelName}</p>
+                          )}
+                        </div>
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
 
@@ -472,50 +466,83 @@ export function MatchDetailPage({
           {activeTab === 'squads' && (
             <div className="p-4 grid grid-cols-1 sm:grid-cols-2 gap-4">
               {[
-                { label: match.teams?.home || 'Home', list: squads.home || [] },
-                { label: match.teams?.away || 'Away', list: squads.away || [] },
-              ].map((side) => (
-                <section
-                  key={side.label}
-                  className="rounded-lg border border-gray-200 overflow-hidden"
-                >
-                  <div className="px-3.5 py-2.5 bg-gray-50 border-b border-gray-200 flex items-center gap-2">
-                    <span
-                      className={`inline-flex h-5 w-9 items-center justify-center rounded text-[10px] font-extrabold ${getTeamBadgeColor(
-                        side.label
-                      )}`}
-                    >
-                      {side.label}
-                    </span>
-                    <h3 className="text-xs font-extrabold text-gray-900">Playing XI / Squad</h3>
-                  </div>
-                  <ul className="divide-y divide-gray-100">
-                    {side.list.length === 0 ? (
-                      <li className="p-3 text-xs text-gray-400">Squad to be announced.</li>
-                    ) : (
-                      side.list.map((player) => (
-                        <li
-                          key={player.name}
-                          className="px-3.5 py-2 flex items-center justify-between gap-2 text-xs"
-                        >
-                          <button
-                            type="button"
-                            onClick={(e) => onPlayerClick && onPlayerClick(player.name, e, player.role)}
-                            className="font-bold text-[#1D4ED8] hover:underline cursor-pointer text-left"
-                          >
-                            {player.name}
-                            {player.isCaptain ? ' (C)' : ''}
-                            {player.isKeeper ? ' (WK)' : ''}
-                          </button>
-                          <span className="rounded bg-gray-100 px-2 py-0.5 text-[10px] font-semibold text-gray-600">
-                            {player.role}
-                          </span>
-                        </li>
-                      ))
+                { key: 'home', label: match.teams?.home || 'Home', list: squads.home || [] },
+                { key: 'away', label: match.teams?.away || 'Away', list: squads.away || [] },
+              ].map((side) => {
+                const impact = match.impactPlayers?.[side.key];
+                return (
+                  <section
+                    key={side.label}
+                    className="rounded-lg border border-gray-200 overflow-hidden"
+                  >
+                    <div className="px-3.5 py-2.5 bg-gray-50 border-b border-gray-200 flex items-center gap-2">
+                      <TeamFlag team={side.label} />
+                      <h3 className="text-xs font-extrabold text-gray-900">
+                        {getFullTeamName(side.label)} · Playing XI
+                      </h3>
+                    </div>
+
+                    {impact?.applied && (
+                      <div className="px-3.5 py-2 bg-amber-50/80 border-b border-amber-200 text-[11px] text-gray-700">
+                        <span className="rounded bg-amber-100 border border-amber-300 px-1 py-0.5 text-[9px] font-extrabold uppercase text-amber-800 mr-1.5">
+                          IMPACT PLAYER
+                        </span>
+                        <strong className="text-emerald-800">{impact.in?.name}</strong> in for{' '}
+                        <span className="text-gray-500">{impact.out?.name}</span> (Ov {impact.over})
+                      </div>
                     )}
-                  </ul>
-                </section>
-              ))}
+
+                    <ul className="divide-y divide-gray-100">
+                      {side.list.length === 0 ? (
+                        <li className="p-3 text-xs text-gray-400">Squad to be announced.</li>
+                      ) : (
+                        side.list.map((player) => (
+                          <li
+                            key={player.name}
+                            className="px-3.5 py-2 flex items-center justify-between gap-2 text-xs"
+                          >
+                            <div className="flex items-center gap-2 min-w-0">
+                              <PlayerAvatar
+                                name={player.name}
+                                avatarUrl={player.avatarUrl}
+                                size="sm"
+                                fallbackClass={getTeamBadgeColor(side.label)}
+                              />
+                              <div className="min-w-0">
+                                <button
+                                  type="button"
+                                  onClick={(e) =>
+                                    onPlayerClick && onPlayerClick(player.name, e, player.role)
+                                  }
+                                  className="font-bold text-[#1D4ED8] hover:underline cursor-pointer text-left truncate block"
+                                >
+                                  {player.name}
+                                  {player.isCaptain ? ' (C)' : ''}
+                                  {player.isKeeper ? ' (WK)' : ''}
+                                </button>
+                                {(player.isImpactPlayer || player.isSubbedOut) && (
+                                  <span
+                                    className={`inline-block mt-0.5 rounded px-1 py-0.2 text-[9px] font-extrabold uppercase ${
+                                      player.isImpactPlayer
+                                        ? 'bg-amber-100 border border-amber-300 text-amber-800'
+                                        : 'bg-gray-100 text-gray-500'
+                                    }`}
+                                  >
+                                    {player.isImpactPlayer ? 'IMPACT PLAYER' : 'Subbed out'}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                            <span className="rounded bg-gray-100 px-2 py-0.5 text-[10px] font-semibold text-gray-600 shrink-0">
+                              {player.role}
+                            </span>
+                          </li>
+                        ))
+                      )}
+                    </ul>
+                  </section>
+                );
+              })}
             </div>
           )}
 

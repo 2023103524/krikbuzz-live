@@ -97,6 +97,12 @@ export function PredictionsPanel({
   }, [loadMyPredictions]);
 
   useEffect(() => {
+    if (lastSeq === 0) {
+      loadMyPredictions();
+    }
+  }, [lastSeq, loadMyPredictions]);
+
+  useEffect(() => {
     if (!lastPredictionEvent || !user) {
       return;
     }

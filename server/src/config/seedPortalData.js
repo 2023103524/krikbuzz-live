@@ -139,62 +139,69 @@ function buildSeedArticles(now) {
 }
 
 function buildSeedVideos(now) {
-  return [
+  const raw = [
     {
       videoId: 'vid-live-match-centre',
-      title: 'LIVE: Krikbuzz Match Centre — T20 / ODI / Test Ball-by-Ball Studio',
-      duration: 'LIVE',
-      category: 'Post Match',
+      title: 'Absolute Carnage! | England v Sri Lanka ODI & T20 2026 Highlights',
+      channelName: 'England Cricket',
+      duration: '06:24',
+      youtubeId: 'YbIO8LO_Flk',
+      category: 'Highlights',
       summary:
-        'Live tactical breakdown of powerplay strike rates, death-over bowling plans, and fan prediction trends.',
+        'Big hitting and momentum swings from England vs Sri Lanka white-ball ODI & T20 highlights.',
       publishedAt: new Date(now - 15 * MIN_MS),
     },
     {
       videoId: 'vid-csk-mi-highlights',
-      title: 'MI vs CSK Highlights: Final-over finish seals 5-wicket thriller at Wankhede',
-      duration: '04:12',
+      title: "LIVE | Vitality Blast Women's League 2 Semi-Final | Gloucestershire Vs Kent",
+      channelName: 'England Cricket',
+      duration: 'LIVE',
+      youtubeId: '_wOzNdWG_8k',
       category: 'Highlights',
       summary:
-        'Watch the decisive boundaries and turning points from CSK’s chase of 179 in Mumbai.',
+        "Vitality Blast Women's League 2 Semi-Final coverage between Gloucestershire and Kent.",
       publishedAt: new Date(now - 3 * HOUR_MS),
     },
     {
       videoId: 'vid-mcg-test-review',
-      title: 'Post Match Show: How India chased 245 on a tricky Day 5 MCG track',
-      duration: '08:45',
+      title: "We're not crying, you are.",
+      channelName: 'England Cricket',
+      duration: '02:45',
+      youtubeId: '0P1qv26GbLY',
       category: 'Post Match',
       summary:
-        'Analysts dissect India’s calm fourth-innings partnerships and Australia’s bowling changes.',
+        'Emotional dressing room and post-match cricket moments captured by England Cricket.',
       publishedAt: new Date(now - 8 * HOUR_MS),
     },
     {
       videoId: 'vid-ahmedabad-presser',
-      title: 'Press Conference: Indian skipper praises bowling depth after 42-run ODI win',
-      duration: '03:28',
-      category: 'Press Conference',
+      title: 'VILLAGE CRICKETER VS BOWLING MACHINE | Can I get to 90 MPH/145kmh - with behind the scenes',
+      channelName: 'Cricket Casuals',
+      duration: '08:12',
+      youtubeId: 'zSK7dn9ZZ4Q',
+      category: 'Highlights',
       summary:
-        'Full post-match media interaction from Ahmedabad following India’s 314-run defense.',
+        'Facing an escalating-pace bowling machine up toward 90 MPH / 145 km/h with behind-the-scenes reactions.',
       publishedAt: new Date(now - 14 * HOUR_MS),
     },
     {
       videoId: 'vid-bengaluru-nets',
-      title: 'Net Watch: Big hitters tune up at Chinnaswamy ahead of IND vs SA 1st T20I',
-      duration: '05:19',
-      category: 'Highlights',
+      title: "Cricket Helmets & Protective Equipment - Tips & Advice For Buyers | Lord's Buyers Guide",
+      channelName: "Lord's Cricket Ground",
+      duration: '04:30',
+      youtubeId: 'toatMEx1vFk',
+      category: 'Press Conference',
       summary:
-        'Inside the practice session as batters practice death-over lofted drives in Bengaluru.',
+        "Expert buying tips and protective cricket gear walkthrough from Lord's Cricket Ground.",
       publishedAt: new Date(now - 22 * HOUR_MS),
     },
-    {
-      videoId: 'vid-women-power-play',
-      title: 'Tactical Board: India Women’s aggressive powerplay template decoded',
-      duration: '06:04',
-      category: 'Post Match',
-      summary:
-        'Breaking down field-placement gaps and spin match-ups powering India Women’s recent run.',
-      publishedAt: new Date(now - 30 * HOUR_MS),
-    },
   ];
+
+  return raw.map((v) => ({
+    ...v,
+    youtubeUrl: `https://www.youtube.com/watch?v=${v.youtubeId}`,
+    thumbnailUrl: `https://img.youtube.com/vi/${v.youtubeId}/hqdefault.jpg`,
+  }));
 }
 
 function buildSeedRankings() {
@@ -436,13 +443,18 @@ export async function ensurePortalData() {
         { upsert: true }
       )
     ),
-    ...videos.map((video) =>
-      VideoItem.findOneAndUpdate(
-        { videoId: video.videoId },
-        { $setOnInsert: video },
+    ...videos.map((video) => {
+      const { videoId, ...rest } = video;
+      return VideoItem.findOneAndUpdate(
+        { videoId },
+        {
+          $set: rest,
+          $setOnInsert: { videoId },
+        },
         { upsert: true }
-      )
-    ),
+      );
+    }),
+    VideoItem.deleteOne({ videoId: 'vid-women-power-play' }),
     ...rankings.map((entry) =>
       RankingEntry.findOneAndUpdate(
         {

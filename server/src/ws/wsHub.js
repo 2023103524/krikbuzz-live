@@ -221,8 +221,12 @@ export function initWebSocketHub(httpServer, { allowedOrigins = [] } = {}) {
     broadcastToMatch(match.matchId, {
       type: 'match_reset',
       matchId: match.matchId,
+      seq: match.lastSeq ?? 0,
+      lastSeq: match.lastSeq ?? 0,
+      score: match.score || { runs: 0, wickets: 0, overs: 0, balls: 0 },
+      currentInnings: match.innings || 1,
+      status: match.status || 'live',
       match,
-      lastSeq: match.lastSeq,
     });
   };
 
