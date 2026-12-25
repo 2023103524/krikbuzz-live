@@ -14,10 +14,12 @@ function buildSeedArticles(now) {
         'Follow ball-by-ball updates, live fan predictions, and AI-grounded match insights from Chennai as India and Australia clash in the always-live showcase.',
       content:
         'Chennai has served up a true white-ball surface under lights, with seamers finding early movement before batters cashed in across the powerplay.\n\nWith Krikbuzz Live tracking every single delivery on a 3-second cycle, fans can switch seamlessly between T20, ODI, and Test rules to test how pacing and target equations evolve in real time.\n\nJump into the Live Centre to lock in next-ball predictions, climb the live leaderboard, and ask the grounded Match AI about recent overs and boundaries.',
-      category: 'International',
+      category: 'Latest News',
+      author: 'Krikbuzz Match Desk',
+      imageUrl: '/images/news/ind-aus-live-powerplay.jpg',
       topicTag: 'IND VS AUS · LIVE SHOWCASE',
       relatedMatchId: 'demo',
-      publishedAt: new Date(now - 25 * MIN_MS),
+      publishedAt: new Date(now - 20 * MIN_MS),
       isFeatured: true,
     },
     {
@@ -27,119 +29,275 @@ function buildSeedArticles(now) {
         'Chasing 179 under heavy dew, Chennai Super Kings held their nerve in the death overs to seal a classic five-wicket win.',
       content:
         'Mumbai Indians posted a competitive 178/7 after surging in the final four overs, but Chennai Super Kings paced the chase with clinical precision.\n\nKey boundaries in the 19th over broke the back of the required rate, leaving CSK to wrap up 182/5 with four balls to spare in front of a roaring Wankhede crowd.',
-      category: 'IPL',
+      category: 'Latest News',
+      author: 'Krikbuzz Match Desk',
+      imageUrl: '/images/news/wankhede-night-thriller.jpg',
       topicTag: 'MI VS CSK · MATCH REPORT',
       relatedMatchId: 'completed-t20-1',
       publishedAt: new Date(now - 2 * HOUR_MS),
       isFeatured: false,
     },
     {
-      articleId: 'news-ind-eng-odi-report',
-      title: 'India seal 3rd ODI by 42 runs after clinical 314-run total in Ahmedabad',
-      summary:
-        'Top-order fluency and disciplined middle-overs bowling propelled India to an emphatic 42-run triumph over England.',
-      content:
-        'Batting first on a true surface in Ahmedabad, India piled up 314/6 across 50 overs before skittling England for 272 in 47.4 overs.\n\nEngland threatened briefly during the middle overs, but timely breakthroughs kept the asking rate climbing past reach.',
-      category: 'Match Report',
-      topicTag: 'ENGLAND TOUR OF INDIA',
-      relatedMatchId: 'completed-odi-1',
-      publishedAt: new Date(now - 5 * HOUR_MS),
-      isFeatured: false,
-    },
-    {
-      articleId: 'news-ind-aus-mcg-test',
-      title: 'MCG 4th Test: India chase 245 on Day 5 to seal memorable six-wicket victory',
-      summary:
-        'Composure in the fourth innings saw India knock off 248/4 on a wearing Day 5 Melbourne pitch.',
-      content:
-        'After four grueling days of fluctuating momentum—AUS 342, IND 389, and AUS 291—India needed 245 on a surface offering sharp turn and variable bounce.\n\nPatient partnerships through the morning and afternoon sessions guided India home at 248/4 in 68.3 overs, securing a famous six-wicket win.',
-      category: 'Match Report',
-      topicTag: 'BORDER-GAVASKAR TROPHY',
-      relatedMatchId: 'completed-test-1',
-      publishedAt: new Date(now - 9 * HOUR_MS),
-      isFeatured: false,
-    },
-    {
-      articleId: 'news-ind-sa-t20-preview',
-      title: 'Bengaluru braces for boundary blitz as India host South Africa in 1st T20I',
-      summary:
-        'Short boundaries and true bounce at the Chinnaswamy put power-hitters from both camps in the spotlight.',
-      content:
-        'India and South Africa open their T20I rubber in Bengaluru, a venue notorious for 200-plus totals and dramatic chases.\n\nBoth sides are expected to stack batting depth through No. 8 while relying on variations at the death.',
-      category: 'International',
-      topicTag: 'SOUTH AFRICA TOUR OF INDIA',
-      relatedMatchId: 'upcoming-t20-1',
-      publishedAt: new Date(now - 12 * HOUR_MS),
-      isFeatured: false,
-    },
-    {
-      articleId: 'news-women-indw-rsaw',
-      title: 'Smriti Mandhana leads charge as India Women dominate white-ball preparations',
-      summary:
-        'Crisp strokeplay and left-arm spin depth have bolstered India Women ahead of a packed international calendar.',
-      content:
-        'India Women have placed heavy emphasis on strike rotation in the powerplay and sharper fielding standards during their latest camp.\n\nWith emerging all-rounders stepping up, the squad enters the upcoming bilateral leg with strong momentum.',
-      category: 'Women',
-      topicTag: 'INDW VS RSAW',
-      publishedAt: new Date(now - 16 * HOUR_MS),
-      isFeatured: false,
-    },
-    {
-      articleId: 'news-editorial-test-tempo',
+      articleId: 'news-premium-test-tempo',
       title: 'Why 90-over days and fourth-innings chases are defining modern Test cricket',
       summary:
         'Aggressive field settings and positive batting tempos have made Day 5 draws increasingly rare across major Test venues.',
       content:
         'Over the past three seasons, teams have refused to shut up shop even when chasing 250-plus totals on wearing surfaces.\n\nBy keeping slip cordons intact and attacking with spin-pace combinations, captains are turning final days into genuine sprint finishes.',
-      category: 'Editorials',
-      topicTag: 'KRIKBUZZ SPECIAL',
-      publishedAt: new Date(now - 20 * HOUR_MS),
+      category: 'Premium Editorials',
+      author: 'Bharat Sundaresan',
+      imageUrl: '/images/news/test-fourth-innings-chase.jpg',
+      topicTag: 'PREMIUM EDITORIAL',
+      publishedAt: new Date(now - 3 * HOUR_MS),
       isFeatured: false,
     },
     {
-      articleId: 'news-aus-nz-odi-preview',
-      title: 'Trans-Tasman rivals Australia and New Zealand gear up for SCG ODI opener',
+      articleId: 'news-premium-pace-workload',
+      title: "Inside modern fast-bowling rotations: Why 4-Test series demand deeper pace reserves",
       summary:
-        'Pace batteries take center stage in Sydney as Australia and New Zealand renew their 50-over rivalry.',
+        'Managing high-speed spells across back-to-back Test weeks has become the quiet separator in marquee tours.',
       content:
-        'Sydney Cricket Ground hosts the opening ODI between Australia and New Zealand, with both squads testing fresh middle-order combinations.\n\nSpinners could play a decisive role in the second half under lights.',
-      category: 'International',
+        'Teams arriving with three interchangeable quicks are no longer merely rotating for freshness—they are tailoring release heights and seam angles to pitch wear.\n\nFrom Adelaide to Centurion, depth at first-change has decided sessions late on Day 4.',
+      category: 'Premium Editorials',
+      author: 'Siddhartha Vaidyanathan',
+      imageUrl: '/images/news/fast-bowler-delivery-stride.jpg',
+      topicTag: 'PREMIUM EDITORIAL',
+      publishedAt: new Date(now - 4 * HOUR_MS),
+      isFeatured: false,
+    },
+    {
+      articleId: 'news-topics-bgt-rotation',
+      title: 'New Zealand tour of Australia 2026-27: How Adelaide Oval seamers cracked open the series',
+      summary:
+        'Tracking the key tactical themes across Trans-Tasman Test pitches and pace breakthroughs.',
+      content:
+        'Adelaide under lights and bright afternoon skies rewarded disciplined full lengths outside off stump.\n\nWith New Zealand striking at key intervals, the third Test at the MCG sets up a riveting tactical sequel.',
+      category: 'Topics',
+      author: 'Krikbuzz Features Desk',
+      imageUrl: '/images/news/adelaide-oval-pink-red-seamers.jpg',
       topicTag: 'NEW ZEALAND TOUR OF AUSTRALIA',
-      relatedMatchId: 'upcoming-odi-1',
-      publishedAt: new Date(now - 24 * HOUR_MS),
+      relatedMatchId: 'upcoming-men-aus-nz-3rd-test',
+      publishedAt: new Date(now - 5 * HOUR_MS),
       isFeatured: false,
     },
     {
-      articleId: 'news-lords-test-preview',
-      title: "Lord's slope awaits as England and India prepare for marquee 1st Test",
+      articleId: 'news-topics-womens-odi-surge',
+      title: 'Women’s Championship surge: India Women and Australia Women raise 300-plus scoring bar',
       summary:
-        'Overcast skies and Dukes movement promise a classic tactical battle between bat and ball.',
+        'Higher powerplay strike rates and attacking middle-overs batting have reshaped recent women’s ODIs.',
       content:
-        "Few venues test technique like Lord's. Both camps have spent extended net sessions adjusting to the slope and late swing.\n\nExpect disciplined leaving outside off-stump during the opening morning session.",
-      category: 'Editorials',
-      topicTag: 'INDIA TOUR OF ENGLAND',
+        'Across Bloemfontein and Colombo, top orders have consistently targeted six-an-over starts without losing shape in the middle phase.\n\nDeep bowling lineups featuring leg-spin and left-arm orthodox options remain crucial to defending big totals.',
+      category: 'Topics',
+      author: 'Ananya Upendran',
+      imageUrl: '/images/news/womens-odi-boundary-drive.jpg',
+      topicTag: 'WOMEN CRICKET TOPICS',
+      publishedAt: new Date(now - 6 * HOUR_MS),
+      isFeatured: false,
+    },
+    {
+      articleId: 'news-spotlight-axar-patel',
+      title: 'Spotlight: Axar Patel’s Rajkot four-for shows the power of skiddy stump-to-stump accuracy',
+      summary:
+        'Varying release speed and darting the arm ball into the pads kept Sri Lanka batters guessing throughout.',
+      content:
+        'Returning 4/26 in four tight overs on a batting-friendly surface takes supreme control of trajectory.\n\nAxar’s subtle changes of pace through the air proved why finger-spinners attacking the stumps remain gold dust in T20Is.',
+      category: 'Spotlight',
+      author: 'Gokul Gopal',
+      imageUrl: '/images/news/left-arm-spinner-rajkot.jpg',
+      topicTag: 'PLAYER SPOTLIGHT',
+      relatedMatchId: 'recent-men-ind-sl-1st-t20i',
+      publishedAt: new Date(now - 7 * HOUR_MS),
+      isFeatured: false,
+    },
+    {
+      articleId: 'news-spotlight-shubman-gill',
+      title: 'Spotlight: Shubman Gill’s 172 in Ahmedabad blends silk with surgical gap placement',
+      summary:
+        'Dissecting how India’s opener paced an unbeaten-tempo ODI knock with just 157 deliveries.',
+      content:
+        'Opening the shoulders early against the new ball while retaining impeccable balance through extra cover allowed Gill to dominate from over one.\n\nHis ability to pierce deep backward point under pressure kept India comfortably ahead of a 312 chase.',
+      category: 'Spotlight',
+      author: 'Vijay Tagore',
+      imageUrl: '/images/news/ahmedabad-opener-century-celebration.jpg',
+      topicTag: 'PLAYER SPOTLIGHT',
+      publishedAt: new Date(now - 8 * HOUR_MS),
+      isFeatured: false,
+    },
+    {
+      articleId: 'news-opinions-impact-player',
+      title: 'Opinions: Does the Impact Player tactical sub skew T20 bowling strategy for good?',
+      summary:
+        'With batting depth stretched to No. 8, frontline bowlers are leaning harder on cutters and wide yorkers.',
+      content:
+        'Captains now treat the tactical substitute less as injury cover and more as an extra innings pivot at the halfway mark.\n\nWhile 200-plus chases thrill fans, finding incentives for five-over bowling excellence remains a healthy debate.',
+      category: 'Opinions',
+      author: 'Prakash Wakankar',
+      imageUrl: '/images/news/t20-captain-strategy-huddle.jpg',
+      topicTag: 'OPINION COLUMN',
+      publishedAt: new Date(now - 9 * HOUR_MS),
+      isFeatured: false,
+    },
+    {
+      articleId: 'news-opinions-red-ball-balance',
+      title: 'Opinions: Why two new pace-bowling all-rounders unlock away Test series',
+      summary:
+        'A deep lower order gives Test skippers freedom to sustain hostile four-pronged seam attacks.',
+      content:
+        'When your No. 7 and No. 8 can bat sessions out, fast bowlers return fresher for third and fourth spells.\n\nThat balance was visible throughout Johannesburg and Adelaide this December.',
+      category: 'Opinions',
+      author: 'Kaushik Rangarajan',
+      imageUrl: '/images/news/test-allrounder-bowling-cordon.jpg',
+      topicTag: 'OPINION COLUMN',
+      publishedAt: new Date(now - 10 * HOUR_MS),
+      isFeatured: false,
+    },
+    {
+      articleId: 'news-specials-lords-slope',
+      title: "Specials: Understanding the Lord's slope and why seamers target the Pavilion End",
+      summary:
+        'A deep dive into geography, overcast drift, and centuries of tactical lore ahead of England vs India.',
+      content:
+        "Few venues test technique like Lord's. From subtle camber across the square to swinging Dukes deliveries down the hill, every spell demands fast footwork.\n\nBatters who play late under their eyes thrive when clouds roll across St John’s Wood.",
+      category: 'Specials',
+      author: 'Andrew Miller',
+      imageUrl: '/images/news/lords-pavilion-overcast-pitch.jpg',
+      topicTag: 'KRIKBUZZ SPECIALS',
       relatedMatchId: 'upcoming-test-1',
-      publishedAt: new Date(now - 28 * HOUR_MS),
+      publishedAt: new Date(now - 11 * HOUR_MS),
       isFeatured: false,
     },
     {
-      articleId: 'news-rcb-kkr-eden',
-      title: 'Eden Gardens readies for high-voltage RCB vs KKR night showdown',
+      articleId: 'news-specials-associates-rise',
+      title: 'Specials: Inside Associate cricket’s thrilling winter surges in Bangkok & Thimphu',
       summary:
-        'Spin vs pace matchups in the middle overs could decide the outcome on a fast Kolkata outfield.',
+        'Competitive T20I tri-series and high-scoring clashes highlight rapid skill growth across emerging teams.',
       content:
-        'Kolkata plays host to one of T20 cricket’s fiercest rivalries as Royal Challengers Bengaluru visit Kolkata Knight Riders.\n\nWith dew likely in the second innings, captains may look to bowl first at the toss.',
-      category: 'IPL',
-      topicTag: 'IPL SHOWDOWN',
-      relatedMatchId: 'upcoming-t20-2',
-      publishedAt: new Date(now - 34 * HOUR_MS),
+        'From Bahrain’s clinical bowling discipline in the Bhutan Tri-Series to Thailand’s 216-run display against Uzbekistan, Associate nations are playing fearless white-ball cricket.\n\nStructured regional tours are giving young batters valuable composure.',
+      category: 'Specials',
+      author: 'Bertus de Jong',
+      imageUrl: '/images/news/associate-t20-mountain-stadium.webp',
+      topicTag: 'ASSOCIATE CRICKET',
+      publishedAt: new Date(now - 12 * HOUR_MS),
+      isFeatured: false,
+    },
+    {
+      articleId: 'news-stats-powerplay-boundaries',
+      title: 'Stats & Analysis: Why overs 1–6 boundary percentages predict 78% of T20 chases',
+      summary:
+        'Ball-by-ball expected-run models reveal how maximizing the two-fielder ring shifts win probability early.',
+      content:
+        'Analyzing recent international T20s shows chasing sides striking at 9.2+ inside the powerplay win nearly four out of five chases—even when losing two early wickets.\n\nMeanwhile, bowling dot balls outside off in overs 7–10 exerts the sharpest recovery pressure.',
+      category: 'Stats & Analysis',
+      author: 'Deepu Narayanan',
+      imageUrl: '/images/news/cricket-analytics-wagon-wheel.jpg',
+      topicTag: 'DATA & ANALYTICS',
+      publishedAt: new Date(now - 13 * HOUR_MS),
+      isFeatured: false,
+    },
+    {
+      articleId: 'news-stats-test-strike-rates',
+      title: 'Stats & Analysis: How Nathan Smith and Anrich Nortje attacked stumps to tilt key Tests',
+      summary:
+        'Length distribution heatmaps explain why full-to-good lengths outperformed short barrages in Dec 2026 Tests.',
+      content:
+        'Bowlers hitting the 5.5m–6.5m length band generated nearly twice as many bowled and LBW dismissals as short-of-length spells.\n\nCombined with late reverse swing on Day 4, bowling attacks closed out decisive fourth innings cleanly.',
+      category: 'Stats & Analysis',
+      author: 'Gaurav Sundararaman',
+      imageUrl: '/images/news/red-ball-seamer-stump-cam.jpg',
+      topicTag: 'TEST NUMBERS',
+      publishedAt: new Date(now - 14 * HOUR_MS),
+      isFeatured: false,
+    },
+    {
+      articleId: 'news-interviews-rickelton-ackerman',
+      title: 'Interviews: Ryan Rickelton opens up on Marques Ackerman’s grit and Proteas batting depth',
+      summary:
+        'South Africa’s top order reflects on adapting quickly against high-pace English spells at the Wanderers.',
+      content:
+        'Speaking candidly after media duties, Rickelton praised Ackerman’s composure during a fiery session at Johannesburg.\n\n"Facing quality swing and bounce on home grass requires trusting your leave early and waiting to score square," he noted.',
+      category: 'Interviews',
+      author: 'Telford Vice',
+      imageUrl: '/images/news/player-postmatch-press-conference.jpg',
+      topicTag: 'EXCLUSIVE INTERVIEW',
+      publishedAt: new Date(now - 15 * HOUR_MS),
+      isFeatured: false,
+    },
+    {
+      articleId: 'news-interviews-mcdonald-camp',
+      title: 'Interviews: Andrew McDonald discusses fast-bowling freshness ahead of Melbourne Test',
+      summary:
+        'Australia’s head coach outlines recovery plans and why bench pace stocks remain confident.',
+      content:
+        'McDonald emphasized smart training loads and honest communication between bowling coach and physios ahead of crucial fixtures.\n\n"Backing bowlers who hit tough areas repeatedly across four sessions is non-negotiable for us," he shared.',
+      category: 'Interviews',
+      author: 'Tristan Lavalette',
+      imageUrl: '/images/news/coach-training-nets-interview.jpg',
+      topicTag: 'COACH INTERVIEW',
+      publishedAt: new Date(now - 16 * HOUR_MS),
+      isFeatured: false,
+    },
+    {
+      articleId: 'news-liveblogs-ind-aus-chennai',
+      title: 'Live Blog: IND vs AUS Chepauk Showcase — Every ball, wicket & fan poll as it unfolds',
+      summary:
+        'Minute-by-minute live commentary updates, tactical twists, and over-run predictions from our Chennai desk.',
+      content:
+        '19:30 IST: Toss calls, starting XIs, and dew inspection from M. A. Chidambaram Stadium.\n\n19:45 IST: Openers stride out as seamers test the new ball channel—follow every delivery live in the Match Centre.',
+      category: 'Live Blogs',
+      author: 'Krikbuzz Live Blog Team',
+      imageUrl: '/images/news/chepauk-press-box-live-blog.jpg',
+      topicTag: 'LIVE BLOG · CHENNAI',
+      relatedMatchId: 'demo',
+      publishedAt: new Date(now - 17 * HOUR_MS),
+      isFeatured: false,
+    },
+    {
+      articleId: 'news-liveblogs-super-smash-build',
+      title: 'Live Blog: Schedule watch, player form alerts & upcoming T20 series trackers',
+      summary:
+        'Live desk rolling coverage across Cuttack, Centurion, Christchurch, and Ranji Trophy fixtures.',
+      content:
+        'Stay synced across every upcoming bilateral tour and domestic quarter-final with live reminder notifications.\n\nTeam updates drop directly onto our Team Detail hubs ahead of each toss.',
+      category: 'Live Blogs',
+      author: 'Krikbuzz Live Blog Team',
+      imageUrl: '/images/news/cricket-fixtures-trophies-ground.jpg',
+      topicTag: 'LIVE BLOG · FIXTURES',
+      publishedAt: new Date(now - 18 * HOUR_MS),
+      isFeatured: false,
+    },
+    {
+      articleId: 'news-harsha-clarity-under-lights',
+      title: 'Harsha Bhogle: Clarity of thought beats raw power when chasing under floodlights',
+      summary:
+        'In white-ball cricket today, the smartest batters don’t swing harder—they pick their match-ups three balls early.',
+      content:
+        'Watching modern T20 chases closely, the difference between chaos and control is rarely muscle alone.\n\nWhen a batter knows precisely which bowler must defend the short boundary and keeps calm through one quiet over, panic switches sides instantly.',
+      category: 'Harsha Bhogle',
+      author: 'Harsha Bhogle',
+      imageUrl: '/images/news/commentator-booth-floodlights-night.jpg',
+      topicTag: 'VOICE OF CRICKET · HARSHA BHOGLE',
+      publishedAt: new Date(now - 19 * HOUR_MS),
+      isFeatured: false,
+    },
+    {
+      articleId: 'news-harsha-test-bowlers-craft',
+      title: 'Harsha Bhogle: Why watching great Test bowlers hunt in pairs still gives me goosebumps',
+      summary:
+        'One end chokes the scoring with relentless patience while the other creates the theatre—that partnership is timeless.',
+      content:
+        'Even in an era of highlight-reel sixes, nothing rivals two fast bowlers setting a batter up across 24 deliveries.\n\nNotice how pressure doesn’t always come from the wicket ball—it is built two overs earlier when every drive finds mid-off.',
+      category: 'Harsha Bhogle',
+      author: 'Harsha Bhogle',
+      imageUrl: '/images/news/broadcast-mic-classic-test-oval.jpg',
+      topicTag: 'VOICE OF CRICKET · HARSHA BHOGLE',
+      publishedAt: new Date(now - 21 * HOUR_MS),
       isFeatured: false,
     },
   ];
 }
 
 function buildSeedVideos(now) {
-  const raw = [
+  const matchVideos = [
     {
       videoId: 'vid-live-match-centre',
       title: 'Absolute Carnage! | England v Sri Lanka ODI & T20 2026 Highlights',
@@ -147,6 +305,7 @@ function buildSeedVideos(now) {
       duration: '06:24',
       youtubeId: 'YbIO8LO_Flk',
       category: 'Highlights',
+      section: 'match',
       summary:
         'Big hitting and momentum swings from England vs Sri Lanka white-ball ODI & T20 highlights.',
       publishedAt: new Date(now - 15 * MIN_MS),
@@ -158,6 +317,7 @@ function buildSeedVideos(now) {
       duration: 'LIVE',
       youtubeId: '_wOzNdWG_8k',
       category: 'Highlights',
+      section: 'match',
       summary:
         "Vitality Blast Women's League 2 Semi-Final coverage between Gloucestershire and Kent.",
       publishedAt: new Date(now - 3 * HOUR_MS),
@@ -169,6 +329,7 @@ function buildSeedVideos(now) {
       duration: '02:45',
       youtubeId: '0P1qv26GbLY',
       category: 'Post Match',
+      section: 'match',
       summary:
         'Emotional dressing room and post-match cricket moments captured by England Cricket.',
       publishedAt: new Date(now - 8 * HOUR_MS),
@@ -180,6 +341,7 @@ function buildSeedVideos(now) {
       duration: '08:12',
       youtubeId: 'zSK7dn9ZZ4Q',
       category: 'Highlights',
+      section: 'match',
       summary:
         'Facing an escalating-pace bowling machine up toward 90 MPH / 145 km/h with behind-the-scenes reactions.',
       publishedAt: new Date(now - 14 * HOUR_MS),
@@ -191,17 +353,121 @@ function buildSeedVideos(now) {
       duration: '04:30',
       youtubeId: 'toatMEx1vFk',
       category: 'Press Conference',
+      section: 'match',
       summary:
         "Expert buying tips and protective cricket gear walkthrough from Lord's Cricket Ground.",
       publishedAt: new Date(now - 22 * HOUR_MS),
     },
-  ];
-
-  return raw.map((v) => ({
+  ].map((v) => ({
     ...v,
     youtubeUrl: `https://www.youtube.com/watch?v=${v.youtubeId}`,
     thumbnailUrl: `https://img.youtube.com/vi/${v.youtubeId}/hqdefault.jpg`,
   }));
+
+  const featuredVideos = [
+    {
+      videoId: 'vid-feat-aus-nz-day5',
+      title: 'Australia v New Zealand 2026-27 | Second Test | Day Five Highlights',
+      channelName: 'cricket.com.au',
+      duration: '08:08',
+      youtubeId: '6-6oZTb6zCI',
+      category: 'Highlights',
+      section: 'featured',
+      summary:
+        'Full Day Five Test match highlights as New Zealand seal a thrilling victory in Adelaide against Australia.',
+      publishedAt: new Date(now - 45 * MIN_MS),
+    },
+    {
+      videoId: 'vid-feat-wi-pak-hani',
+      title: 'Umm-e-Hani 4 Wicket Haul | Extended Highlights | West Indies v Pakistan | 3rd ODI',
+      channelName: 'Windies Cricket',
+      duration: '28:05',
+      youtubeId: 'O5R_qoTbz8Y',
+      category: 'Highlights',
+      section: 'featured',
+      summary:
+        'Extended highlights from the 3rd ODI between West Indies Women and Pakistan Women featuring Umm-e-Hani’s four-wicket spell.',
+      publishedAt: new Date(now - 2 * HOUR_MS),
+    },
+    {
+      videoId: 'vid-feat-wi-pak-matthews',
+      title: 'Matthews Takes 4 Wicket Haul | Highlights | West Indies v Pakistan | 3rd ODI',
+      channelName: 'Windies Cricket',
+      duration: '14:00',
+      youtubeId: 'Hijt46qA09w',
+      category: 'Highlights',
+      section: 'featured',
+      summary:
+        'Hayley Matthews leads the bowling charge with four wickets in the 3rd ODI clash against Pakistan Women.',
+      publishedAt: new Date(now - 4 * HOUR_MS),
+    },
+    {
+      videoId: 'vid-feat-smith-cover-drive',
+      title: "Signature skill: Analysing 'flexible' Smith's unique cover drive",
+      channelName: 'cricket.com.au',
+      duration: '08:44',
+      youtubeId: 'hNGj7nJsj3U',
+      category: 'Post Match',
+      section: 'featured',
+      summary:
+        "Technical post-match breakdown examining Steve Smith's balance, trigger movement, and cover drive adjustments.",
+      publishedAt: new Date(now - 6 * HOUR_MS),
+    },
+    {
+      videoId: 'vid-feat-kiwi-history-podcast',
+      title: 'Kiwi history! Unheralded quicks Rae, Fisher seal dramatic win | Unplayable Podcast',
+      channelName: 'cricket.com.au',
+      duration: '15:35',
+      youtubeId: '07MvzN2E3So',
+      category: 'Post Match',
+      section: 'featured',
+      summary:
+        "Post-match reaction and podcast analysis on New Zealand's bowling attack closing out a historic Test win in Australia.",
+      publishedAt: new Date(now - 10 * HOUR_MS),
+    },
+    {
+      videoId: 'vid-feat-aussies-injury-podcast',
+      title: 'Latest on injury-hit Aussies ahead of final-day climax | Unplayable Podcast',
+      channelName: 'cricket.com.au',
+      duration: '22:24',
+      youtubeId: 'OEMAuJo5I5Y',
+      category: 'Post Match',
+      section: 'featured',
+      summary:
+        'Discussion on Australia’s bowling workload, squad updates, and Test match momentum heading into the final day.',
+      publishedAt: new Date(now - 16 * HOUR_MS),
+    },
+    {
+      videoId: 'vid-feat-mcdonald-injury-update',
+      title: "Andrew McDonald provides the latest on Australia's growing injury concerns 👀🎥: Cricket Australia",
+      channelName: 'ICC',
+      duration: '00:52',
+      youtubeId: 'r6yC8a7CwIM',
+      category: 'Press Conference',
+      section: 'featured',
+      summary:
+        'Australia head coach Andrew McDonald speaks to the media on player fitness and selection planning.',
+      publishedAt: new Date(now - 20 * HOUR_MS),
+    },
+    {
+      videoId: 'vid-feat-rickelton-ackerman',
+      title: 'No one knows Marques Ackerman’s quality better than Ryan Rickelton 🗣️ 🎥: Cricket South Africa',
+      channelName: 'ICC',
+      duration: '00:52',
+      youtubeId: 'JBMQBccxdEk',
+      category: 'Press Conference',
+      section: 'featured',
+      summary:
+        "Ryan Rickelton shares insights during media duties on Marques Ackerman's batting quality in the South Africa Test camp.",
+      publishedAt: new Date(now - 26 * HOUR_MS),
+    },
+  ].map((v) => ({
+    ...v,
+    youtubeUrl: `https://www.youtube.com/watch?v=${v.youtubeId}`,
+    thumbnailUrl: `https://img.youtube.com/vi/${v.youtubeId}/hqdefault.jpg`,
+  }));
+
+  return [...matchVideos, ...featuredVideos];
 }
 
 function buildSeedRankings() {
@@ -577,17 +843,22 @@ export async function ensurePortalData() {
 
   await Promise.all([
     ...articles.map((article) => {
-      const { articleId, topicTag, ...rest } = article;
+      const { articleId, ...rest } = article;
       return NewsArticle.findOneAndUpdate(
         { articleId },
         {
-          $set: { topicTag },
-          $setOnInsert: { articleId, ...rest },
+          $set: rest,
+          $setOnInsert: { articleId },
         },
         { upsert: true }
       );
     }),
-    NewsArticle.deleteMany({ articleId: /^demo-report-/ }),
+    NewsArticle.deleteMany({
+      $and: [
+        { articleId: { $nin: articles.map((a) => a.articleId) } },
+        { articleId: { $not: /^dec2026-report-/ } },
+      ],
+    }),
     ...videos.map((video) => {
       const { videoId, ...rest } = video;
       return VideoItem.findOneAndUpdate(
@@ -599,7 +870,21 @@ export async function ensurePortalData() {
         { upsert: true }
       );
     }),
-    VideoItem.deleteOne({ videoId: 'vid-women-power-play' }),
+    VideoItem.deleteMany({
+      videoId: {
+        $in: [
+          'vid-women-power-play',
+          'vid-feat-death-over-thrillers',
+          'vid-feat-bumrah-yorkers',
+          'vid-feat-mcg-run-chase',
+          'vid-feat-rajkot-postmatch',
+          'vid-feat-bloemfontein-review',
+          'vid-feat-bgt-tactical',
+          'vid-feat-skippers-presser',
+          'vid-feat-pitch-report',
+        ],
+      },
+    }),
     ...rankings.map((entry) =>
       RankingEntry.findOneAndUpdate(
         {

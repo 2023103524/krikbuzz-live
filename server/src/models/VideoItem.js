@@ -43,6 +43,11 @@ const videoItemSchema = new mongoose.Schema(
       default: 'Highlights',
       trim: true,
     },
+    section: {
+      type: String,
+      enum: ['match', 'featured'],
+      default: 'featured',
+    },
     summary: {
       type: String,
       default: '',

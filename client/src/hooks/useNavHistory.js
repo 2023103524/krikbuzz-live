@@ -14,6 +14,7 @@ function normalizeEntry(entry = {}) {
     teamTab: entry.teamTab || 'home',
     articleId: entry.articleId ?? null,
     teamsGender: entry.teamsGender || 'All',
+    newsCategory: entry.newsCategory || 'all-stories',
   };
 }
 
@@ -30,7 +31,8 @@ function entriesEqual(a, b) {
     a.teamSlug === b.teamSlug &&
     a.teamTab === b.teamTab &&
     a.articleId === b.articleId &&
-    a.teamsGender === b.teamsGender
+    a.teamsGender === b.teamsGender &&
+    a.newsCategory === b.newsCategory
   );
 }
 
@@ -52,6 +54,11 @@ function entryToPath(entry) {
   }
   if (entry.view === 'player' && entry.playerId) {
     return `/player/${encodeURIComponent(entry.playerId)}`;
+  }
+  if (entry.view === 'news') {
+    return entry.newsCategory && entry.newsCategory !== 'all-stories'
+      ? `/news?category=${encodeURIComponent(entry.newsCategory)}`
+      : '/news';
   }
   if (entry.view === 'home') return '/';
   return `/${encodeURIComponent(entry.view.replace(/_/g, '-'))}`;
@@ -105,7 +112,11 @@ function parseEntryFromLocation(baseInitial = {}) {
     rankings: 'rankings',
   };
   if (parts[0] && simpleViews[parts[0]]) {
-    return normalizeEntry({ ...baseInitial, view: simpleViews[parts[0]] });
+    return normalizeEntry({
+      ...baseInitial,
+      view: simpleViews[parts[0]],
+      ...(parts[0] === 'news' ? { newsCategory: params.get('category') || 'all-stories' } : {}),
+    });
   }
   return normalizeEntry(baseInitial);
 }

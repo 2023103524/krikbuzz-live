@@ -82,6 +82,7 @@ export function LiveScoresHub({
   onSelectVideo,
   onNavigateSection,
   onSelectTeam,
+  onSelectSeries,
 }) {
   const [subTab, setSubTab] = useState('current');
   const [statusTab, setStatusTab] = useState('live');
@@ -339,7 +340,9 @@ export function LiveScoresHub({
             </div>
           )}
 
-          {subTab === 'series' && <SeriesView onSelectMatch={onSelectMatch} />}
+          {subTab === 'series' && (
+            <SeriesView onSelectMatch={onSelectMatch} onSelectSeries={onSelectSeries} />
+          )}
 
           {subTab === 'by_day' && (
             <div className="space-y-3">

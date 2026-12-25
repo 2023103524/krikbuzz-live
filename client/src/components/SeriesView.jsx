@@ -68,13 +68,15 @@ export function SeriesView({ onSelectMatch, onSelectSeries }) {
               </p>
             </div>
             <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => onSelectSeries && onSelectSeries(tour.seriesId, 'points_table')}
-                className="rounded-full bg-white border border-gray-300 px-2.5 py-0.5 text-[10px] font-bold text-gray-700 hover:border-[#009270] hover:text-[#009270] transition"
-              >
-                Points Table
-              </button>
+              {tour.hasPointsTable && (
+                <button
+                  type="button"
+                  onClick={() => onSelectSeries && onSelectSeries(tour.seriesId, 'points_table')}
+                  className="rounded-full bg-white border border-gray-300 px-2.5 py-0.5 text-[10px] font-bold text-gray-700 hover:border-[#009270] hover:text-[#009270] transition"
+                >
+                  Points Table
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => onSelectSeries && onSelectSeries(tour.seriesId, 'stats')}

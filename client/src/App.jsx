@@ -110,7 +110,7 @@ export default function App() {
       const [matchesRes, newsRes, videosRes] = await Promise.all([
         fetch(`${API_URL}/api/matches`),
         fetch(`${API_URL}/api/portal/news?limit=10`),
-        fetch(`${API_URL}/api/portal/videos?limit=6`),
+        fetch(`${API_URL}/api/portal/videos?limit=20`),
       ]);
       if (matchesRes.ok) {
         const list = await matchesRes.json();
@@ -166,6 +166,8 @@ export default function App() {
       playerId: overrides.playerId ?? '',
       seriesId: overrides.seriesId ?? prev.seriesId,
       seriesTab: overrides.seriesTab ?? prev.seriesTab,
+      newsCategory:
+        overrides.newsCategory ?? (sec === 'news' ? 'all-stories' : prev.newsCategory),
       articleId: null,
       teamsGender:
         overrides.teamsGender ?? (sec === 'teams' ? 'All' : prev.teamsGender),
@@ -356,6 +358,9 @@ export default function App() {
       <Navbar
         activeSection={activeSection}
         onSelectSection={(sec) => handleNavigateSection(sec)}
+        onSelectNewsCategory={(slug) =>
+          handleNavigateSection('news', { newsCategory: slug || 'all-stories' })
+        }
         onSelectTeam={handleSelectTeam}
         wsStatus={status}
         onReconnect={reconnectNow}
@@ -377,7 +382,16 @@ export default function App() {
           onSelectMatch={(m) => handleSelectMatch(m, 'live')}
           onFooterPrimary={(m) => {
             if (m.status === 'completed') {
-              handleSelectSeries(m.series || m.title, 'points_table');
+              const sName = String(m.series || m.title || '').toLowerCase();
+              const isTournament =
+                m.category === 'League' ||
+                m.category === 'Domestic' ||
+                sName.includes('tri') ||
+                sName.includes('trophy') === false && sName.includes('league');
+              handleSelectSeries(
+                m.series || m.title,
+                isTournament || sName.includes('tri') ? 'points_table' : 'stats'
+              );
             } else if (m.status === 'upcoming') {
               handleNavigateSection('schedule');
             } else {
@@ -429,6 +443,7 @@ export default function App() {
             onSelectVideo={setSelectedVideo}
             onNavigateSection={(sec) => handleNavigateSection(sec)}
             onSelectTeam={handleSelectTeam}
+            onSelectSeries={handleSelectSeries}
           />
         )}
 
@@ -533,7 +548,17 @@ export default function App() {
 
         {activeSection === 'news' && (
           <section className="max-w-[980px] mx-auto px-2 sm:px-3 py-3">
-            <NewsView onSelectArticle={handleSelectArticle} />
+            <NewsView
+              selectedCategory={navState.newsCategory}
+              onCategoryChange={(slug) =>
+                navigate((prev) => ({
+                  ...prev,
+                  view: 'news',
+                  newsCategory: slug || 'all-stories',
+                }))
+              }
+              onSelectArticle={handleSelectArticle}
+            />
           </section>
         )}
 

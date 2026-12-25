@@ -7,14 +7,29 @@ import { Player } from '../models/Player.js';
 
 const router = Router();
 
-const VALID_NEWS_CATEGORIES = new Set([
-  'Latest',
-  'Match Report',
-  'Editorials',
-  'IPL',
-  'International',
-  'Women',
+const NEWS_CATEGORY_BY_SLUG = new Map([
+  ['all-stories', 'All Stories'],
+  ['all', 'All Stories'],
+  ['premium-editorials', 'Premium Editorials'],
+  ['latest-news', 'Latest News'],
+  ['topics', 'Topics'],
+  ['spotlight', 'Spotlight'],
+  ['opinions', 'Opinions'],
+  ['specials', 'Specials'],
+  ['stats-analysis', 'Stats & Analysis'],
+  ['stats-&-analysis', 'Stats & Analysis'],
+  ['interviews', 'Interviews'],
+  ['live-blogs', 'Live Blogs'],
+  ['harsha-bhogle', 'Harsha Bhogle'],
+  ['latest', 'Latest'],
+  ['match-report', 'Match Report'],
+  ['editorials', 'Editorials'],
+  ['ipl', 'IPL'],
+  ['international', 'International'],
+  ['women', 'Women'],
 ]);
+
+const VALID_NEWS_CATEGORIES = new Set(NEWS_CATEGORY_BY_SLUG.values());
 const VALID_RANKING_FORMATS = new Set(['TEST', 'ODI', 'T20']);
 const VALID_RANKING_CATEGORIES = new Set(['Teams', 'Batters', 'Bowlers', 'All-rounders']);
 const VALID_GENDERS = new Set(['Men', 'Women']);
@@ -134,15 +149,29 @@ router.get('/news', async (req, res) => {
   try {
     const rawLimit = Number(req.query.limit);
     const limit =
-      Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(Math.floor(rawLimit), 50) : 10;
+      Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(Math.floor(rawLimit), 100) : 30;
 
     const filter = { articleId: { $not: /^demo-report-/ } };
-    const category = typeof req.query.category === 'string' ? req.query.category.trim() : '';
-    if (category && category !== 'All') {
-      if (!VALID_NEWS_CATEGORIES.has(category)) {
-        return res.status(400).json({ error: 'Invalid news category' });
+    const rawCategory = typeof req.query.category === 'string' ? req.query.category.trim() : '';
+    const resolvedCategory = rawCategory
+      ? NEWS_CATEGORY_BY_SLUG.get(toSlug(rawCategory)) ||
+        (VALID_NEWS_CATEGORIES.has(rawCategory) ? rawCategory : '')
+      : '';
+
+    if (rawCategory && !resolvedCategory) {
+      return res.status(400).json({ error: 'Invalid news category' });
+    }
+
+    if (resolvedCategory && resolvedCategory !== 'All Stories') {
+      if (resolvedCategory === 'Latest News') {
+        filter.category = {
+          $in: ['Latest News', 'Latest', 'Match Report', 'International', 'IPL', 'Women'],
+        };
+      } else if (resolvedCategory === 'Premium Editorials') {
+        filter.category = { $in: ['Premium Editorials', 'Editorials'] };
+      } else {
+        filter.category = resolvedCategory;
       }
-      filter.category = category;
     }
 
     const [articles, featuredDoc] = await Promise.all([
@@ -177,9 +206,16 @@ router.get('/videos', async (req, res) => {
   try {
     const rawLimit = Number(req.query.limit);
     const limit =
-      Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(Math.floor(rawLimit), 24) : 6;
+      Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(Math.floor(rawLimit), 30) : 16;
+    const filter = {};
+    if (req.query.section === 'match' || req.query.section === 'featured') {
+      filter.section = req.query.section;
+    }
+    if (typeof req.query.category === 'string' && req.query.category.trim() && req.query.category !== 'All') {
+      filter.category = req.query.category.trim();
+    }
 
-    const videos = await VideoItem.find({})
+    const videos = await VideoItem.find(filter)
       .select('-__v')
       .sort({ publishedAt: -1 })
       .limit(limit)
@@ -263,6 +299,27 @@ function formatSeriesDateRange(matches) {
   return first === last ? first : `${first} - ${last}`;
 }
 
+function classifySeries(matches) {
+  const uniqueTeams = new Set();
+  for (const m of matches) {
+    if (m.teams?.home) uniqueTeams.add(m.teams.home);
+    if (m.teams?.away) uniqueTeams.add(m.teams.away);
+  }
+  const hasLeagueCat = matches.some((m) => m.category === 'League');
+  const hasDomesticCat = matches.some((m) => m.category === 'Domestic');
+
+  if (hasLeagueCat) {
+    return { seriesType: 'league', hasPointsTable: true };
+  }
+  if (hasDomesticCat) {
+    return { seriesType: 'domestic', hasPointsTable: true };
+  }
+  if (uniqueTeams.size >= 3) {
+    return { seriesType: 'tri-series', hasPointsTable: true };
+  }
+  return { seriesType: 'bilateral', hasPointsTable: false };
+}
+
 function buildSeriesMetadata(seriesName, matches) {
   const sorted = [...matches].sort((a, b) => new Date(a.startTime) - new Date(b.startTime));
   const formatCounts = new Map();
@@ -281,9 +338,12 @@ function buildSeriesMetadata(seriesName, matches) {
     ([f, count]) => `${count} ${f}${count === 1 ? '' : 's'}`
   );
   const dateRange = formatSeriesDateRange(sorted);
+  const { seriesType, hasPointsTable } = classifySeries(sorted);
   return {
     seriesId: seriesName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, ''),
     name: seriesName,
+    seriesType,
+    hasPointsTable,
     format: sorted[0]?.format || 'T20',
     formats: Array.from(formatCounts.keys()),
     subtitle: `${formatParts.join(', ')} • ${dateRange}`,
@@ -495,7 +555,9 @@ router.get('/series/:seriesId', async (req, res) => {
     return res.status(200).json({
       series: {
         ...matchedEntry,
-        pointsTable: computeSeriesPointsTable(matchedEntry.matches),
+        pointsTable: matchedEntry.hasPointsTable
+          ? computeSeriesPointsTable(matchedEntry.matches)
+          : [],
         stats: computeSeriesLeaders(matchedEntry.matches),
         squads: squadsByTeam,
         news: seriesNews.length > 0 ? seriesNews : articles.slice(0, 5),

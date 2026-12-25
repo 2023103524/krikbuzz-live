@@ -191,9 +191,15 @@ function computeStructuredMatchFacts(match, allBalls) {
   let sixes = 0;
   let dots = 0;
   let extras = 0;
+  let wides = 0;
+  let noBalls = 0;
   let legalCount = 0;
   const batterMap = new Map();
   const bowlerMap = new Map();
+  const overMap = new Map();
+  const fallOfWickets = [];
+  let runningTotal = 0;
+  let runningWickets = 0;
 
   for (const b of sourceBalls) {
     const isWide = b.outcome === 'WD';
@@ -202,34 +208,120 @@ function computeStructuredMatchFacts(match, allBalls) {
     if (b.outcome === '4') fours += 1;
     if (b.outcome === '6') sixes += 1;
     if (b.outcome === '0') dots += 1;
+    if (isWide) wides += 1;
+    if (isNoBall) noBalls += 1;
     extras += b.extras || 0;
+    runningTotal += b.runs || 0;
 
     if (b.batter) {
-      const prev = batterMap.get(b.batter) || { name: b.batter, runs: 0, balls: 0, fours: 0, sixes: 0 };
+      const prev = batterMap.get(b.batter) || {
+        batter: b.batter,
+        runs: 0,
+        balls: 0,
+        fours: 0,
+        sixes: 0,
+        isOut: false,
+        dismissal: 'not out',
+      };
       if (!isWide) prev.balls += 1;
       if (!isWide && !isNoBall) {
         prev.runs += b.runs || 0;
         if (b.outcome === '4') prev.fours += 1;
         if (b.outcome === '6') prev.sixes += 1;
       }
+      if (b.isWicket) {
+        prev.isOut = true;
+        prev.dismissal = b.dismissalText || `b ${b.bowler}`;
+      }
       batterMap.set(b.batter, prev);
     }
 
     if (b.bowler) {
-      const prev = bowlerMap.get(b.bowler) || { name: b.bowler, runs: 0, wickets: 0, legalBalls: 0 };
+      const prev = bowlerMap.get(b.bowler) || {
+        bowler: b.bowler,
+        runs: 0,
+        wickets: 0,
+        legalBalls: 0,
+        perOver: new Map(),
+      };
       prev.runs += b.runs || 0;
       if (b.isWicket) prev.wickets += 1;
       if (!isWide && !isNoBall) prev.legalBalls += 1;
+      const ovEntry = prev.perOver.get(b.over) || { legal: 0, runs: 0 };
+      if (!isWide && !isNoBall) ovEntry.legal += 1;
+      ovEntry.runs += b.runs || 0;
+      prev.perOver.set(b.over, ovEntry);
       bowlerMap.set(b.bowler, prev);
+    }
+
+    const overEntry = overMap.get(b.over) || { over: b.over + 1, runs: 0, wickets: 0, balls: [] };
+    overEntry.runs += b.runs || 0;
+    if (b.isWicket) overEntry.wickets += 1;
+    overEntry.balls.push(`${b.over}.${b.ballInOver}:${b.outcome}`);
+    overMap.set(b.over, overEntry);
+
+    if (b.isWicket) {
+      runningWickets += 1;
+      fallOfWickets.push({
+        wicket: runningWickets,
+        score: runningTotal,
+        overBall: `${b.over}.${b.ballInOver}`,
+        batter: b.batter,
+        bowler: b.bowler,
+        dismissal: b.dismissalText || `b ${b.bowler}`,
+      });
     }
   }
 
+  const battingScorecard = [...batterMap.values()].map((bat) => ({
+    name: bat.batter,
+    batter: bat.batter,
+    runs: bat.runs,
+    balls: bat.balls,
+    fours: bat.fours,
+    sixes: bat.sixes,
+    sr: bat.balls > 0 ? Number(((bat.runs / bat.balls) * 100).toFixed(1)) : 0,
+    isOut: bat.isOut,
+    dismissal: bat.dismissal,
+  }));
+
+  const bowlingFigures = [...bowlerMap.values()]
+    .map((bw) => {
+      let maidens = 0;
+      for (const ov of bw.perOver.values()) {
+        if (ov.legal === 6 && ov.runs === 0) maidens += 1;
+      }
+      const totalOvers = bw.legalBalls / 6;
+      return {
+        name: bw.bowler,
+        bowler: bw.bowler,
+        overs: `${Math.floor(bw.legalBalls / 6)}.${bw.legalBalls % 6}`,
+        maidens,
+        runs: bw.runs,
+        wickets: bw.wickets,
+        econ: totalOvers > 0 ? Number((bw.runs / totalOvers).toFixed(2)) : 0,
+        legalBalls: bw.legalBalls,
+      };
+    })
+    .sort((a, b) => b.wickets - a.wickets || a.runs - b.runs || a.econ - b.econ);
+
+  const dismissedBatters = battingScorecard.filter((b) => b.isOut);
   const topBatter =
-    [...batterMap.values()].sort((a, b) => b.runs - a.runs || a.balls - b.balls)[0] || null;
-  const topBowler =
-    [...bowlerMap.values()].sort((a, b) => b.wickets - a.wickets || a.runs - b.runs)[0] || null;
-  const lastBoundary = [...ordered].reverse().find((b) => b.outcome === '4' || b.outcome === '6') || null;
-  const lastWicket = [...ordered].reverse().find((b) => b.isWicket || b.outcome === 'W') || null;
+    [...battingScorecard].sort((a, b) => b.runs - a.runs || a.balls - b.balls)[0] || null;
+  const topBowler = bowlingFigures[0] || null;
+  const mostEconomicalBowler =
+    [...bowlingFigures].sort((a, b) => a.econ - b.econ || b.legalBalls - a.legalBalls)[0] || null;
+  const lastBoundary = [...sourceBalls].reverse().find((b) => b.outcome === '4' || b.outcome === '6') || null;
+  const lastWicket = [...sourceBalls].reverse().find((b) => b.isWicket || b.outcome === 'W') || null;
+  const last3OversSummary = [...overMap.values()]
+    .sort((a, b) => a.over - b.over)
+    .slice(-3)
+    .map((o) => ({
+      over: o.over,
+      runs: o.runs,
+      wickets: o.wickets,
+      deliveries: o.balls.join(' '),
+    }));
 
   return {
     ordered,
@@ -239,47 +331,93 @@ function computeStructuredMatchFacts(match, allBalls) {
     sixes,
     dots,
     extras,
+    wides,
+    noBalls,
+    battingScorecard,
+    bowlingFigures,
+    dismissedBatters,
+    fallOfWickets,
+    last3OversSummary,
     topBatter,
     topBowler,
+    mostEconomicalBowler,
     lastBoundary,
     lastWicket,
   };
 }
 
-function buildMatchContext(match, orderedBalls, facts) {
+function buildStructuredMatchJson(match, orderedRecent, facts) {
   const runs = match.score?.runs ?? 0;
   const wickets = match.score?.wickets ?? 0;
   const overs = match.score?.overs ?? 0;
   const balls = match.score?.balls ?? 0;
   const totalOvers = overs + balls / 6;
-  const crr = totalOvers > 0 ? (runs / totalOvers).toFixed(2) : '0.00';
+  const crr = totalOvers > 0 ? Number((runs / totalOvers).toFixed(2)) : 0;
 
-  const header = [
-    `Match: ${match.title} (${match.format || 'T20'})`,
-    `Teams: ${match.teams?.home || 'HOME'} vs ${match.teams?.away || 'AWAY'}`,
-    `Status: ${match.status}, Innings: ${match.innings}`,
-    `Batting Team: ${match.battingTeam}`,
-    `Score: ${runs}/${wickets} in ${overs}.${balls} overs (CRR: ${crr})`,
-    `Target: ${match.target ?? 'None'}`,
-    `Innings Totals Computed From Stored Balls: Fours=${facts.fours}, Sixes=${facts.sixes}, Dots=${facts.dots}, Extras=${facts.extras}, DeliveriesRecorded=${facts.inningsBalls.length}`,
-    facts.topBatter
-      ? `Top In-Match Batter: ${facts.topBatter.name} (${facts.topBatter.runs} runs off ${facts.topBatter.balls} balls, ${facts.topBatter.fours}x4, ${facts.topBatter.sixes}x6)`
-      : 'Top In-Match Batter: None yet',
-    facts.topBowler
-      ? `Top In-Match Bowler: ${facts.topBowler.name} (${facts.topBowler.wickets} wkts for ${facts.topBowler.runs} runs in ${Math.floor(facts.topBowler.legalBalls / 6)}.${facts.topBowler.legalBalls % 6} ov)`
-      : 'Top In-Match Bowler: None yet',
-    `Last 6 balls: ${(match.lastSixBalls || []).join(', ') || 'None'}`,
-    `Latest seq: ${match.lastSeq}`,
-  ].join('\n');
+  let chase = null;
+  if (match.target) {
+    const runsNeeded = Math.max(0, match.target - runs);
+    const ballsBowled = overs * 6 + balls;
+    const ballsRemaining = match.oversLimit ? Math.max(0, match.oversLimit * 6 - ballsBowled) : null;
+    const reqRate =
+      ballsRemaining !== null && ballsRemaining > 0
+        ? Number(((runsNeeded / ballsRemaining) * 6).toFixed(2))
+        : null;
+    chase = { target: match.target, runsNeeded, ballsRemaining, requiredRunRate: reqRate };
+  }
 
-  const lines = orderedBalls.map(
-    (b) =>
-      `seq #${b.seq} (${b.over}.${b.ballInOver}): ${b.bowler} to ${b.batter} -> ${b.outcome} (${b.runs} runs) | ${b.commentary}`
-  );
-
-  return `${header}\n\nRecent Deliveries (oldest to newest):\n${
-    lines.length > 0 ? lines.join('\n') : 'No deliveries recorded yet.'
-  }`;
+  return {
+    matchOverview: {
+      title: match.title,
+      format: match.format || 'T20',
+      status: match.status,
+      venue: match.venue || '',
+      teams: match.teams || {},
+      innings: match.innings || 1,
+      battingTeam: match.battingTeam,
+      score: `${runs}/${wickets}`,
+      overs: `${overs}.${balls}`,
+      oversLimit: match.oversLimit ?? null,
+      crr,
+      chase,
+      resultSummary: match.resultSummary || '',
+      toss: match.toss?.winner ? `${match.toss.winner} elected to ${match.toss.decision}` : '',
+      lastSixBalls: match.lastSixBalls || [],
+      priorInningsScores: match.inningsScores || [],
+    },
+    boundaries: {
+      fours: facts.fours,
+      sixes: facts.sixes,
+      dots: facts.dots,
+      extras: facts.extras,
+      wides: facts.wides,
+      noBalls: facts.noBalls,
+      lastBoundary: facts.lastBoundary
+        ? {
+            overBall: `${facts.lastBoundary.over}.${facts.lastBoundary.ballInOver}`,
+            outcome: facts.lastBoundary.outcome,
+            batter: facts.lastBoundary.batter,
+            bowler: facts.lastBoundary.bowler,
+          }
+        : null,
+    },
+    topBatter: facts.topBatter,
+    bestBowler: facts.topBowler,
+    battingScorecard: facts.battingScorecard,
+    bowlingFigures: facts.bowlingFigures.map(({ legalBalls: _lb, ...rest }) => rest),
+    fallOfWickets: facts.fallOfWickets,
+    last3OversSummary: facts.last3OversSummary,
+    recentBalls: orderedRecent.map((b) => ({
+      seq: b.seq,
+      overBall: `${b.over}.${b.ballInOver}`,
+      batter: b.batter,
+      bowler: b.bowler,
+      outcome: b.outcome,
+      runs: b.runs,
+      isWicket: Boolean(b.isWicket),
+      commentary: b.commentary,
+    })),
+  };
 }
 
 function isOutOfScopeQuestion(q) {
@@ -308,8 +446,19 @@ function isOutOfScopeQuestion(q) {
   return outOfScopeKeywords.some((kw) => q.includes(kw));
 }
 
+function findMatchingPlayerByName(q, list, key) {
+  for (const item of list) {
+    const full = String(item[key] || '').toLowerCase();
+    if (!full) continue;
+    if (q.includes(full)) return item;
+    const parts = full.split(/[\s.]+/).filter((p) => p.length >= 3);
+    if (parts.some((p) => q.includes(p))) return item;
+  }
+  return null;
+}
+
 function buildFallbackAnswer({ match, orderedBalls, facts, question }) {
-  const q = question.toLowerCase();
+  const q = question.toLowerCase().trim();
   const runs = match.score?.runs ?? 0;
   const wickets = match.score?.wickets ?? 0;
   const overs = match.score?.overs ?? 0;
@@ -318,47 +467,152 @@ function buildFallbackAnswer({ match, orderedBalls, facts, question }) {
   const crr = totalOvers > 0 ? (runs / totalOvers).toFixed(2) : '0.00';
   const latestBall = orderedBalls[orderedBalls.length - 1];
 
+  if (/^(hi|hello|hey|yo|hola|namaste|good morning|good evening|good afternoon)\b/.test(q)) {
+    return `Hello! I'm Krikbuzz Live's Match AI. Currently ${match.battingTeam} is ${runs}/${wickets} (${overs}.${balls} ov, CRR ${crr}). Ask me about wickets fallen, top batters, best bowling figures, sixes/fours, run rate, or recent overs!`;
+  }
+
   if (isOutOfScopeQuestion(q)) {
-    return `I cannot answer that because that information is not available in the stored live match data. Currently, ${match.battingTeam} is ${runs}/${wickets} in ${overs}.${balls} overs (CRR ${crr}).`;
+    return `I don't have that information in the stored live match data (only in-match deliveries, score, batting scorecard, bowling figures, and fall of wickets are tracked). Currently, ${match.battingTeam} is ${runs}/${wickets} in ${overs}.${balls} overs (CRR ${crr}).`;
   }
 
-  if (q.includes('top scorer') || q.includes('highest scorer') || q.includes('most runs') || q.includes('top batter')) {
-    if (!facts.topBatter) {
-      return `No batter statistics are recorded in the stored deliveries yet for ${match.title}.`;
-    }
-    return `Based on stored deliveries, ${facts.topBatter.name} is the leading scorer in this innings with ${facts.topBatter.runs} runs off ${facts.topBatter.balls} balls (${facts.topBatter.fours} fours, ${facts.topBatter.sixes} sixes).`;
+  // Specific player lookup (batter or bowler)
+  const matchedBowler = findMatchingPlayerByName(q, facts.bowlingFigures, 'bowler');
+  if (matchedBowler && (q.includes('bowl') || q.includes('wicket') || q.includes('over') || q.includes('econ') || q.includes('figure'))) {
+    return `${matchedBowler.bowler} has bowled ${matchedBowler.overs} overs, conceding ${matchedBowler.runs} run(s) for ${matchedBowler.wickets} wicket(s) (economy ${matchedBowler.econ}).`;
   }
 
-  if (q.includes('most wickets') || q.includes('top bowler') || q.includes('best bowler')) {
+  const matchedBatter = findMatchingPlayerByName(q, facts.battingScorecard, 'batter');
+  if (matchedBatter) {
+    return `${matchedBatter.batter} has scored ${matchedBatter.runs} run(s) off ${matchedBatter.balls} ball(s) (${matchedBatter.fours}x4, ${matchedBatter.sixes}x6, SR ${matchedBatter.sr}) — currently ${matchedBatter.isOut ? matchedBatter.dismissal : 'not out'}.`;
+  }
+
+  // Bowling figures / best bowler / economy
+  if (
+    q.includes('bowler') ||
+    q.includes('bowling') ||
+    q.includes('figure') ||
+    q.includes('economy') ||
+    q.includes('econ') ||
+    q.includes('most wicket') ||
+    q.includes('who took')
+  ) {
     if (!facts.topBowler) {
-      return `No bowler statistics are recorded in the stored deliveries yet for ${match.title}.`;
+      return `No bowling figures have been recorded in stored deliveries yet for ${match.title}.`;
     }
-    return `Based on stored deliveries, ${facts.topBowler.name} leads the bowling with ${facts.topBowler.wickets} wicket(s) for ${facts.topBowler.runs} runs.`;
+    const best = facts.topBowler;
+    const second = facts.bowlingFigures[1];
+    const extraLine = second
+      ? ` Next best: ${second.bowler} (${second.wickets}/${second.runs} in ${second.overs} ov).`
+      : '';
+    return `${best.bowler} has the best bowling figures with ${best.wickets}/${best.runs} in ${best.overs} overs (economy ${best.econ}).${extraLine}`;
   }
 
-  if (q.includes('extra') || q.includes('wide') || q.includes('no ball')) {
-    return `${facts.extras} extra run(s) have been conceded across the ${facts.inningsBalls.length} stored deliveries in this innings (${match.battingTeam} ${runs}/${wickets}).`;
+  // Wickets count / dismissed batters / last wicket
+  if (q.includes('wicket') || q.includes('dismiss') || q.includes('fell') || q.includes('fow') || q.includes('got out') || q.includes('out')) {
+    if (q.includes('last wicket') || q.includes('latest wicket')) {
+      if (!facts.lastWicket) {
+        return `No wickets have fallen yet in this innings (${match.battingTeam} ${runs}/0 in ${overs}.${balls} overs).`;
+      }
+      return `The last wicket fell on ball ${facts.lastWicket.over}.${facts.lastWicket.ballInOver}: ${facts.lastWicket.batter} ${facts.lastWicket.dismissalText || `b ${facts.lastWicket.bowler}`}.`;
+    }
+    if (facts.fallOfWickets.length === 0) {
+      return `No wickets have fallen yet; ${match.battingTeam} is ${runs}/${wickets} in ${overs}.${balls} overs.`;
+    }
+    const listStr = facts.fallOfWickets
+      .map((f) => `${f.batter} (${f.dismissal} at ${f.score}/${f.wicket}, ${f.overBall})`)
+      .join('; ');
+    return `${wickets} wicket(s) have fallen in this innings: ${listStr}.`;
   }
 
-  if (q.includes('how many four') || q.includes('how many six') || q.includes('how many boundar')) {
-    return `From the stored deliveries in this innings, ${match.battingTeam} has hit ${facts.fours} four(s) and ${facts.sixes} six(es).`;
+  // Boundary counts vs last boundary
+  const isCountQuery =
+    q.includes('how many') ||
+    q.includes('count') ||
+    q.includes('total') ||
+    q.includes('were hit') ||
+    q.includes('scored') ||
+    /\b(sixes|fours|boundaries|dots)\b/.test(q);
+
+  if (isCountQuery && (q.includes('six') || q.includes('four') || q.includes('boundar') || q.includes('dot'))) {
+    if (q.includes('dot')) {
+      return `There have been ${facts.dots} dot ball(s) bowled across ${facts.inningsBalls.length} stored deliveries in this innings.`;
+    }
+    if (q.includes('six') && !q.includes('four') && !q.includes('boundar')) {
+      return `${facts.sixes} six(es) have been hit so far in this innings by ${match.battingTeam}.`;
+    }
+    if (q.includes('four') && !q.includes('six') && !q.includes('boundar')) {
+      return `${facts.fours} four(s) have been hit so far in this innings by ${match.battingTeam}.`;
+    }
+    return `In this innings so far, ${match.battingTeam} has hit ${facts.fours} four(s) and ${facts.sixes} six(es) (${facts.fours + facts.sixes} total boundaries).`;
   }
 
   if (q.includes('boundary') || q.includes('four') || q.includes('six')) {
     if (!facts.lastBoundary) {
-      return `No boundaries (4 or 6) appear in the stored deliveries so far. Current score: ${match.battingTeam} ${runs}/${wickets} (${overs}.${balls}).`;
+      return `No boundaries (4 or 6) have been scored in this innings yet (${match.battingTeam} ${runs}/${wickets}).`;
     }
-    return `The last boundary was a ${facts.lastBoundary.outcome === '6' ? 'SIX' : 'FOUR'} hit by ${facts.lastBoundary.batter} off ${facts.lastBoundary.bowler} on ball ${facts.lastBoundary.over}.${facts.lastBoundary.ballInOver} (seq #${facts.lastBoundary.seq}).`;
+    return `The last boundary was a ${facts.lastBoundary.outcome === '6' ? 'SIX' : 'FOUR'} hit by ${facts.lastBoundary.batter} off ${facts.lastBoundary.bowler} on ball ${facts.lastBoundary.over}.${facts.lastBoundary.ballInOver}.`;
   }
 
-  if (q.includes('wicket') || q.includes('out')) {
-    if (!facts.lastWicket) {
-      return `No wickets have fallen in the stored deliveries so far. ${match.battingTeam} is ${runs}/${wickets} (${overs}.${balls}).`;
+  // Batting / top scorer / strike rate / scorecard
+  if (
+    q.includes('top scorer') ||
+    q.includes('highest') ||
+    q.includes('most runs') ||
+    q.includes('batter') ||
+    q.includes('batsman') ||
+    q.includes('batting') ||
+    q.includes('strike rate') ||
+    q.includes('scorecard')
+  ) {
+    if (!facts.topBatter) {
+      return `No batter stats are recorded yet in stored deliveries for ${match.title}.`;
     }
-    return `The last wicket fell on ball ${facts.lastWicket.over}.${facts.lastWicket.ballInOver} (seq #${facts.lastWicket.seq}): ${facts.lastWicket.batter} dismissed off ${facts.lastWicket.bowler}.`;
+    const leaders = [...facts.battingScorecard]
+      .sort((a, b) => b.runs - a.runs)
+      .slice(0, 3)
+      .map((b) => `${b.batter} ${b.runs}(${b.balls}, SR ${b.sr})`)
+      .join(', ');
+    return `Leading batters in this innings: ${leaders}. Current score: ${match.battingTeam} ${runs}/${wickets} (${overs}.${balls} ov).`;
   }
 
-  if (q.includes('last over') || q.includes('recent')) {
+  // Extras
+  if (q.includes('extra') || q.includes('wide') || q.includes('no ball')) {
+    return `${facts.extras} extra run(s) have been conceded in this innings (${facts.wides} wide(s), ${facts.noBalls} no-ball(s)).`;
+  }
+
+  // Chase / Target / Required Run Rate
+  if (q.includes('target') || q.includes('chase') || q.includes('need') || q.includes('required') || q.includes('rrr')) {
+    if (match.target) {
+      const need = Math.max(0, match.target - runs);
+      const ballsRem = match.oversLimit ? Math.max(0, match.oversLimit * 6 - (overs * 6 + balls)) : null;
+      const rrr = ballsRem ? ((need / ballsRem) * 6).toFixed(2) : '—';
+      return `${match.battingTeam} are chasing ${match.target}: need ${need} more run(s)${
+        ballsRem !== null ? ` in ${ballsRem} ball(s) (RRR ${rrr})` : ''
+      }.`;
+    }
+    return `This is Innings ${match.innings || 1} — no chase target is set yet (${match.battingTeam} ${runs}/${wickets}, CRR ${crr}).`;
+  }
+
+  // Run rate / CRR
+  if (q.includes('run rate') || q.includes('crr') || q.includes('projected')) {
+    const projected = match.oversLimit ? `, projected ${match.oversLimit}-over total ~${Math.round(Number(crr) * match.oversLimit)}` : '';
+    return `${match.battingTeam}'s current run rate is ${crr} at ${runs}/${wickets} in ${overs}.${balls} overs${projected}.`;
+  }
+
+  // Toss / Venue / Format / Teams
+  if (q.includes('toss') || q.includes('venue') || q.includes('stadium') || q.includes('where')) {
+    const tossInfo = match.toss?.winner ? `Toss: ${match.toss.winner} opted for ${match.toss.decision}. ` : '';
+    return `${tossInfo}${match.title} (${match.format || 'T20'}) is being played at ${match.venue || 'the match venue'}.`;
+  }
+
+  // Overs / last ball / recent
+  if (q.includes('last over') || q.includes('recent') || q.includes('overs') || q.includes('last ball')) {
+    if (facts.last3OversSummary.length > 0 && (q.includes('overs') || q.includes('last over'))) {
+      const oversLine = facts.last3OversSummary
+        .map((o) => `Over ${o.over}: ${o.runs}/${o.wickets} (${o.deliveries})`)
+        .join(' | ');
+      return `Recent overs — ${oversLine}. Current score: ${match.battingTeam} ${runs}/${wickets} (${overs}.${balls}, CRR ${crr}).`;
+    }
     const tail = orderedBalls.slice(-6);
     if (tail.length === 0) {
       return `No deliveries have been bowled yet in ${match.title}.`;
@@ -367,11 +621,13 @@ function buildFallbackAnswer({ match, orderedBalls, facts, question }) {
     return `Recent deliveries: ${summary}. Score is ${match.battingTeam} ${runs}/${wickets} (${overs}.${balls}, CRR ${crr}).`;
   }
 
-  if (!latestBall) {
-    return `${match.battingTeam} is ${runs}/${wickets} (${overs}.${balls} overs, CRR ${crr}). No deliveries recorded yet.`;
+  if (q.includes('score') || q.includes('status') || q.includes('summary') || q.includes('happening')) {
+    return `${match.battingTeam} is ${runs}/${wickets} in ${overs}.${balls} overs (CRR ${crr})${
+      facts.topBatter ? `, led by ${facts.topBatter.batter} ${facts.topBatter.runs}(${facts.topBatter.balls})` : ''
+    }${latestBall ? `. Last ball (${latestBall.over}.${latestBall.ballInOver}): ${latestBall.bowler} to ${latestBall.batter} — ${latestBall.outcome}` : ''}.`;
   }
 
-  return `${match.battingTeam} is ${runs}/${wickets} in ${overs}.${balls} overs (CRR ${crr}). Last ball (${latestBall.over}.${latestBall.ballInOver}, seq #${latestBall.seq}): ${latestBall.bowler} to ${latestBall.batter} — ${latestBall.outcome}.`;
+  return `I can only answer questions using the stored live match data (${match.battingTeam} ${runs}/${wickets} in ${overs}.${balls} ov, CRR ${crr}, ${facts.fours} fours, ${facts.sixes} sixes). Try asking about wickets fallen, top batters, bowling figures, boundaries, or recent overs!`;
 }
 
 export async function answerMatchQuestion({ match, recentBalls, allBalls = null, question }) {
@@ -387,14 +643,14 @@ export async function answerMatchQuestion({ match, recentBalls, allBalls = null,
     };
   }
 
-  const context = buildMatchContext(match, orderedRecent.slice(-25), facts);
+  const contextJson = buildStructuredMatchJson(match, orderedRecent.slice(-25), facts);
 
   const llmAnswer = await callLLM({
     systemPrompt:
-      'You are Krikbuzz Live Match AI. Answer strictly from the provided stored live match facts and deliveries in 1 to 3 concise sentences. NEVER invent any numbers, averages, weather, historical records, or future predictions. If the stored data cannot answer the question, explicitly say you do not have that information in the stored live match data.',
-    userPrompt: `LIVE MATCH CONTEXT:\n${context}\n\nUSER QUESTION: ${question}`,
+      "You are Krikbuzz Live's match analyst. Answer the user's question concisely using ONLY the provided match JSON data. Do not invent any numbers or facts. If the data cannot answer the question (e.g. weather, off-field news, future predictions), politely refuse and say what data is available.",
+    userPrompt: `MATCH JSON DATA:\n${JSON.stringify(contextJson)}\n\nUSER QUESTION: ${question}`,
     temperature: 0.1,
-    maxOutputTokens: 180,
+    maxOutputTokens: 200,
   });
 
   if (llmAnswer) {

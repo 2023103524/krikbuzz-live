@@ -1,5 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
-import { API_URL, getFormatBadgeClass } from '../config.js';
+import {
+  API_URL,
+  NEWS_FALLBACK_IMAGE,
+  getFormatBadgeClass,
+  handleNewsImageError,
+} from '../config.js';
 import { TeamFlag, getFullTeamName } from './common/TeamFlag.jsx';
 import { PlayerAvatar } from './player/PlayerAvatar.jsx';
 
@@ -229,17 +234,12 @@ export function TeamDetailPage({
                       onClick={() => onSelectArticle && onSelectArticle(article)}
                       className="w-full text-left py-3.5 first:pt-1 flex flex-col sm:flex-row gap-3.5 group"
                     >
-                      {article.imageUrl ? (
-                        <img
-                          src={article.imageUrl}
-                          alt={article.title}
-                          className="w-full sm:w-44 h-28 sm:h-24 object-cover rounded shrink-0 bg-gray-100"
-                        />
-                      ) : (
-                        <div className="w-full sm:w-44 h-24 rounded bg-emerald-50 border border-emerald-100 flex items-center justify-center text-xs font-bold text-[#009270] shrink-0">
-                          {team.code}
-                        </div>
-                      )}
+                      <img
+                        src={article.imageUrl || NEWS_FALLBACK_IMAGE}
+                        alt={article.title}
+                        onError={handleNewsImageError}
+                        className="w-full sm:w-44 aspect-video sm:aspect-auto sm:h-24 object-cover rounded shrink-0 bg-gray-100"
+                      />
 
                       <div className="min-w-0 flex-1 space-y-1">
                         <p className="text-[10px] font-bold uppercase tracking-wide text-gray-500">
@@ -526,9 +526,10 @@ export function TeamDetailPage({
                   className="group text-left rounded-lg border border-gray-200 overflow-hidden"
                 >
                   <img
-                    src={a.imageUrl}
+                    src={a.imageUrl || NEWS_FALLBACK_IMAGE}
                     alt={a.title}
-                    className="w-full h-28 object-cover group-hover:scale-105 transition"
+                    onError={handleNewsImageError}
+                    className="w-full aspect-video object-cover group-hover:scale-105 transition"
                   />
                   <p className="p-2 text-[11px] font-semibold text-gray-800 line-clamp-2">
                     {a.title}

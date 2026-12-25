@@ -50,7 +50,7 @@ export function VideosView({ onSelectVideo }) {
     async function loadVideos() {
       setLoading(true);
       try {
-        const res = await fetch(`${API_URL}/api/portal/videos?limit=12`);
+        const res = await fetch(`${API_URL}/api/portal/videos?section=featured&limit=16`);
         if (!cancelled && res.ok) {
           const data = await res.json();
           setVideos(Array.isArray(data.videos) ? data.videos : []);

@@ -45,15 +45,21 @@ function VideoThumbnail({ video }) {
 }
 
 export function FeaturedVideosSidebar({ videos: initialVideos, onSelectVideo, onViewAll }) {
-  const [videos, setVideos] = useState(initialVideos || []);
+  const featuredInitial = Array.isArray(initialVideos)
+    ? initialVideos.filter((v) => v.section !== 'match')
+    : [];
+  const [videos, setVideos] = useState(featuredInitial);
 
   useEffect(() => {
-    if (Array.isArray(initialVideos) && initialVideos.length > 0) {
-      setVideos(initialVideos);
-      return;
+    const filtered = Array.isArray(initialVideos)
+      ? initialVideos.filter((v) => v.section !== 'match')
+      : [];
+    if (filtered.length > 0) {
+      setVideos(filtered);
+      return undefined;
     }
     let cancelled = false;
-    fetch(`${API_URL}/api/portal/videos?limit=6`)
+    fetch(`${API_URL}/api/portal/videos?section=featured&limit=6`)
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         if (!cancelled && data?.videos) {

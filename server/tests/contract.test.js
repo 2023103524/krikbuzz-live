@@ -20,6 +20,12 @@ import predictionsRouter from '../src/routes/predictions.js';
 import leaderboardRouter from '../src/routes/leaderboard.js';
 import chatRouter from '../src/routes/chat.js';
 import askRouter from '../src/routes/ask.js';
+import portalRouter from '../src/routes/portal.js';
+import { VideoItem } from '../src/models/VideoItem.js';
+import { NewsArticle } from '../src/models/NewsArticle.js';
+import { ensureDemoMatch } from '../src/config/seedDemoMatch.js';
+import { ensureRecentMatchesDec2026 } from '../src/scripts/seedRecentMatchesDec2026.js';
+import { ensurePortalData } from '../src/config/seedPortalData.js';
 import { initWebSocketHub, closeWebSocketHub } from '../src/ws/wsHub.js';
 import { scoreOverBucket } from '../src/services/predictionEvaluator.js';
 
@@ -131,6 +137,12 @@ before(async () => {
   app.use('/api/leaderboard', leaderboardRouter);
   app.use('/api/chat', chatRouter);
   app.use('/api/ask', askRouter);
+  app.use('/api/portal', portalRouter);
+  await VideoItem.deleteMany({});
+  await NewsArticle.deleteMany({});
+  await ensureDemoMatch();
+  await ensureRecentMatchesDec2026();
+  await ensurePortalData();
 
   server = http.createServer(app);
   initWebSocketHub(server);
@@ -404,25 +416,41 @@ test('Fan chat enforces 5 msg/10s rate limit (429) and AI/local moderation (422)
   assert.ok(rateLimitedRes.headers.get('retry-after'));
 });
 
-test('Ask the Match grounds factual answers and refuses out-of-scope queries', async () => {
-  const factRes = await fetch(`${baseUrl}/api/matches/contract-test/ask`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ question: 'Who is the top scorer so far?' }),
-  });
-  assert.equal(factRes.status, 200);
-  const factBody = await factRes.json();
-  assert.ok(typeof factBody.answer === 'string' && factBody.answer.length > 0);
-  assert.match(factBody.answer, /leading scorer|deliveries/i);
+test('Ask the Match grounds custom free-form queries dynamically and refuses out-of-scope queries', async () => {
+  const ask = async (question) => {
+    const res = await fetch(`${baseUrl}/api/matches/contract-test/ask`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ question }),
+    });
+    assert.equal(res.status, 200);
+    return res.json();
+  };
 
-  const oosRes = await fetch(`${baseUrl}/api/matches/contract-test/ask`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ question: 'What is the weather forecast and who won the 2011 World Cup?' }),
-  });
-  assert.equal(oosRes.status, 200);
-  const oosBody = await oosRes.json();
-  assert.match(oosBody.answer, /not available/i);
+  const wktsBody = await ask('How many wickets have fallen?');
+  assert.match(wktsBody.answer, /wicket|fallen/i);
+
+  const bowlBody = await ask('Who has the best bowling figures?');
+  assert.match(bowlBody.answer, /best bowling figures|economy/i);
+
+  const sixesBody = await ask('How many sixes were hit?');
+  assert.match(sixesBody.answer, /six\(es\)|six/i);
+
+  const helloBody = await ask('Hello');
+  assert.match(helloBody.answer, /Krikbuzz Live|Ask me about/i);
+
+  const oosBody = await ask('What is the weather in Chennai?');
+  assert.match(oosBody.answer, /don't have|not available|stored live match data/i);
+
+  // Confirm distinct custom questions do not repeat one identical canned string
+  const uniqueAnswers = new Set([
+    wktsBody.answer,
+    bowlBody.answer,
+    sixesBody.answer,
+    helloBody.answer,
+    oosBody.answer,
+  ]);
+  assert.equal(uniqueAnswers.size, 5);
 });
 
 test('G2 AI Innings Summary generates 3 factual highlights and emits innings_summary over WS when innings completes', async () => {
@@ -468,4 +496,139 @@ test('G2 AI Innings Summary generates 3 factual highlights and emits innings_sum
   assert.equal(summaryMsg.inningsSummary.highlights.length, 3);
   assert.ok(summaryMsg.inningsSummary.summary.length > 0);
   wsConn.ws.close();
+});
+
+test('Portal videos return distinct non-overlapping Match Videos and Featured Videos across all categories', async () => {
+  const [matchRes, featuredRes] = await Promise.all([
+    fetch(`${baseUrl}/api/portal/videos?section=match&limit=20`),
+    fetch(`${baseUrl}/api/portal/videos?section=featured&limit=20`),
+  ]);
+  assert.equal(matchRes.status, 200);
+  assert.equal(featuredRes.status, 200);
+
+  const matchVideos = (await matchRes.json()).videos;
+  const featuredVideos = (await featuredRes.json()).videos;
+
+  assert.equal(matchVideos.length, 5);
+  assert.equal(featuredVideos.length, 8);
+
+  const matchIds = new Set(matchVideos.map((v) => v.videoId));
+  const matchTitles = new Set(matchVideos.map((v) => v.title));
+  const matchThumbs = new Set(matchVideos.map((v) => v.thumbnailUrl));
+
+  for (const fv of featuredVideos) {
+    assert.equal(matchIds.has(fv.videoId), false);
+    assert.equal(matchTitles.has(fv.title), false);
+    assert.equal(matchThumbs.has(fv.thumbnailUrl), false);
+  }
+
+  for (const cat of ['Highlights', 'Post Match', 'Press Conference']) {
+    const catRes = await fetch(
+      `${baseUrl}/api/portal/videos?section=featured&category=${encodeURIComponent(cat)}&limit=20`
+    );
+    assert.equal(catRes.status, 200);
+    const catVideos = (await catRes.json()).videos;
+    assert.ok(catVideos.length >= 2, `Expected >=2 featured videos for category ${cat}`);
+  }
+});
+
+test('Portal news supports all 11 categories via slug filtering with non-empty seeded stories', async () => {
+  const categorySlugs = [
+    'all-stories',
+    'premium-editorials',
+    'latest-news',
+    'topics',
+    'spotlight',
+    'opinions',
+    'specials',
+    'stats-analysis',
+    'interviews',
+    'live-blogs',
+    'harsha-bhogle',
+  ];
+
+  const allRes = await fetch(`${baseUrl}/api/portal/news?category=all-stories&limit=100`);
+  assert.equal(allRes.status, 200);
+  const allData = await allRes.json();
+  assert.ok(allData.articles.length >= 20, `Expected >=20 articles in all-stories, got ${allData.articles.length}`);
+
+  const clientPublicDir = path.resolve('..', 'client', 'public');
+  const fallbackImg = path.join(clientPublicDir, 'images', 'news', 'fallback-cricket.jpg');
+  assert.ok(fs.existsSync(fallbackImg), 'Missing client/public/images/news/fallback-cricket.jpg');
+
+  const seenImages = new Set();
+  for (const article of allData.articles) {
+    assert.ok(
+      typeof article.imageUrl === 'string' && article.imageUrl.startsWith('/images/news/'),
+      `Expected local cover image for ${article.articleId}, got ${article.imageUrl}`
+    );
+    assert.equal(seenImages.has(article.imageUrl), false, `Duplicate imageUrl ${article.imageUrl}`);
+    seenImages.add(article.imageUrl);
+    const assetPath = path.join(clientPublicDir, article.imageUrl.replace(/^\/+/, ''));
+    assert.ok(fs.existsSync(assetPath), `Missing news image file: ${assetPath}`);
+    assert.ok(fs.statSync(assetPath).size > 10000, `Empty/corrupt news image file: ${assetPath}`);
+  }
+
+  for (const slug of categorySlugs) {
+    const res = await fetch(`${baseUrl}/api/portal/news?category=${encodeURIComponent(slug)}&limit=50`);
+    assert.equal(res.status, 200, `Expected 200 for news category ${slug}`);
+    const data = await res.json();
+    assert.ok(data.articles.length >= 2, `Expected >=2 articles for news category ${slug}`);
+  }
+});
+
+test('Series points table is restricted to leagues, domestic tournaments, and multi-team series', async () => {
+  const listRes = await fetch(`${baseUrl}/api/portal/series`);
+  assert.equal(listRes.status, 200);
+  const { series } = await listRes.json();
+  assert.ok(series.length >= 10, 'Expected seeded series list');
+
+  const expectedPointsTable = new Set([
+    'Indian T20 League Classics, 2026',
+    'Ranji Trophy Elite, 2026',
+    'Bhutan T20I Tri Series 2026',
+  ]);
+  const bilateralSamples = [
+    'Border-Gavaskar Trophy, 2026',
+    'New Zealand tour of Australia 2026-27',
+    'Sri Lanka tour of India 2026',
+    'IND vs AUS Live Showcase, 2026',
+  ];
+
+  for (const item of series) {
+    if (expectedPointsTable.has(item.name)) {
+      assert.equal(item.hasPointsTable, true, `Expected hasPointsTable=true for ${item.name}`);
+      assert.ok(
+        ['league', 'domestic', 'tri-series'].includes(item.seriesType),
+        `Unexpected seriesType ${item.seriesType} for ${item.name}`
+      );
+    } else if (bilateralSamples.includes(item.name) || item.seriesType === 'bilateral') {
+      assert.equal(item.hasPointsTable, false, `Expected hasPointsTable=false for ${item.name}`);
+      assert.equal(item.seriesType, 'bilateral', `Expected bilateral for ${item.name}`);
+    }
+  }
+
+  for (const name of bilateralSamples) {
+    assert.ok(
+      series.some((s) => s.name === name && s.hasPointsTable === false),
+      `Missing bilateral series assertion for ${name}`
+    );
+  }
+
+  const bilateralDetailRes = await fetch(
+    `${baseUrl}/api/portal/series/border-gavaskar-trophy-2026`
+  );
+  assert.equal(bilateralDetailRes.status, 200);
+  const bilateralDetail = await bilateralDetailRes.json();
+  assert.equal(bilateralDetail.series.hasPointsTable, false);
+  assert.deepEqual(bilateralDetail.series.pointsTable, []);
+
+  const leagueDetailRes = await fetch(
+    `${baseUrl}/api/portal/series/indian-t20-league-classics-2026`
+  );
+  assert.equal(leagueDetailRes.status, 200);
+  const leagueDetail = await leagueDetailRes.json();
+  assert.equal(leagueDetail.series.hasPointsTable, true);
+  assert.equal(leagueDetail.series.seriesType, 'league');
+  assert.ok(Array.isArray(leagueDetail.series.pointsTable) && leagueDetail.series.pointsTable.length > 0);
 });

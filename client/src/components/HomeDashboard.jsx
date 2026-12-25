@@ -1,5 +1,10 @@
 import { useState } from 'react';
-import { formatRelativeTime, getOutcomeBadgeClass } from '../config.js';
+import {
+  NEWS_FALLBACK_IMAGE,
+  formatRelativeTime,
+  getOutcomeBadgeClass,
+  handleNewsImageError,
+} from '../config.js';
 import { useAuth } from '../context/AuthContext.jsx';
 import { TeamFlag, getFullTeamName } from './common/TeamFlag.jsx';
 import { PredictionsPanel } from './PredictionsPanel.jsx';
@@ -342,7 +347,15 @@ export function HomeDashboard({
 
           {featured ? (
             <article className="rounded-lg bg-white border border-gray-200 shadow-sm overflow-hidden">
-              <div className="bg-gradient-to-r from-[#009270] via-[#007358] to-slate-800 p-5 text-white">
+              <div className="relative aspect-video w-full bg-slate-100 overflow-hidden rounded-t-lg">
+                <img
+                  src={featured.imageUrl || NEWS_FALLBACK_IMAGE}
+                  alt={featured.title}
+                  onError={handleNewsImageError}
+                  className="w-full h-full object-cover"
+                />
+              </div>
+              <div className="bg-gradient-to-r from-[#009270] via-[#007358] to-slate-800 p-4 text-white">
                 <span className="inline-block rounded bg-black/25 px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-emerald-100 mb-2">
                   {featured.topicTag || featured.category}
                 </span>
@@ -391,7 +404,10 @@ export function HomeDashboard({
           </div>
 
           <div className="p-3 space-y-3">
-            {(videos || []).slice(0, 4).map((video) => {
+            {(videos || [])
+              .filter((v) => v.section !== 'match')
+              .slice(0, 5)
+              .map((video) => {
               const thumbSrc =
                 video.thumbnailUrl ||
                 (video.youtubeId

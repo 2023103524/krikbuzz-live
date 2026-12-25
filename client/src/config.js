@@ -3,6 +3,28 @@ export const WS_URL = (
   import.meta.env.VITE_WS_URL || API_URL.replace(/^http/, 'ws')
 ).replace(/\/+$/, '');
 export const MATCH_ID = 'demo';
+export const NEWS_FALLBACK_IMAGE = '/images/news/fallback-cricket.jpg';
+
+export function handleNewsImageError(event) {
+  const img = event?.currentTarget;
+  if (!img || img.dataset.fallbackApplied === '1') return;
+  img.dataset.fallbackApplied = '1';
+  img.src = NEWS_FALLBACK_IMAGE;
+}
+
+export const NEWS_CATEGORIES = [
+  { slug: 'all-stories', label: 'All Stories' },
+  { slug: 'premium-editorials', label: 'Premium Editorials' },
+  { slug: 'latest-news', label: 'Latest News' },
+  { slug: 'topics', label: 'Topics' },
+  { slug: 'spotlight', label: 'Spotlight' },
+  { slug: 'opinions', label: 'Opinions' },
+  { slug: 'specials', label: 'Specials' },
+  { slug: 'stats-analysis', label: 'Stats & Analysis' },
+  { slug: 'interviews', label: 'Interviews' },
+  { slug: 'live-blogs', label: 'Live Blogs' },
+  { slug: 'harsha-bhogle', label: 'Harsha Bhogle' },
+];
 
 export function getFormatBadgeClass(format) {
   switch (format) {

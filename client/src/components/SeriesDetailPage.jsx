@@ -1,5 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
-import { API_URL, formatRelativeTime, getFormatBadgeClass } from '../config.js';
+import {
+  API_URL,
+  NEWS_FALLBACK_IMAGE,
+  formatRelativeTime,
+  getFormatBadgeClass,
+  handleNewsImageError,
+} from '../config.js';
 import { TeamFlag, getFullTeamName } from './common/TeamFlag.jsx';
 import { LatestNewsSidebar } from './match/LatestNewsSidebar.jsx';
 
@@ -173,7 +179,8 @@ export function SeriesDetailPage({
 
           {/* Series Sub-Tabs */}
           <div className="flex items-center overflow-x-auto no-scrollbar border-b border-gray-200 px-3 bg-white">
-            {SERIES_TABS.map((tab) => {
+            {SERIES_TABS.filter((tab) => tab.id !== 'points_table' || series.hasPointsTable).map(
+              (tab) => {
               const isActive = activeTab === tab.id;
               return (
                 <button
@@ -392,49 +399,76 @@ export function SeriesDetailPage({
           {/* TAB: POINTS TABLE */}
           {activeTab === 'points_table' && (
             <div className="p-4">
-              <div className="overflow-x-auto rounded-lg border border-gray-200">
-                <table className="w-full text-left border-collapse text-xs">
-                  <thead>
-                    <tr className="bg-gray-50 text-[11px] font-bold uppercase text-gray-500 border-b border-gray-200">
-                      <th className="py-2.5 px-3">Teams</th>
-                      <th className="py-2.5 px-2 text-right">P</th>
-                      <th className="py-2.5 px-2 text-right">W</th>
-                      <th className="py-2.5 px-2 text-right">L</th>
-                      <th className="py-2.5 px-2 text-right">NR</th>
-                      <th className="py-2.5 px-2 text-right">PTS</th>
-                      <th className="py-2.5 px-3 text-right">NRR</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-gray-100">
-                    {(series.pointsTable || []).map((row) => (
-                      <tr key={row.code} className="hover:bg-gray-50">
-                        <td className="py-2.5 px-3">
-                          <span className="inline-flex items-center gap-2 font-bold text-gray-900">
-                            <TeamFlag team={row.code} />
-                            {row.name}
-                          </span>
-                        </td>
-                        <td className="py-2.5 px-2 text-right tabular-nums">{row.played}</td>
-                        <td className="py-2.5 px-2 text-right tabular-nums font-semibold text-emerald-700">
-                          {row.won}
-                        </td>
-                        <td className="py-2.5 px-2 text-right tabular-nums text-rose-700">
-                          {row.lost}
-                        </td>
-                        <td className="py-2.5 px-2 text-right tabular-nums text-gray-500">
-                          {row.nr}
-                        </td>
-                        <td className="py-2.5 px-2 text-right tabular-nums font-black text-gray-900">
-                          {row.points}
-                        </td>
-                        <td className="py-2.5 px-3 text-right tabular-nums font-semibold text-gray-700">
-                          {row.nrr}
-                        </td>
+              {!series.hasPointsTable ? (
+                <div className="rounded-lg border border-gray-200 bg-gray-50 p-6 text-center space-y-3">
+                  <p className="text-sm font-bold text-gray-800">
+                    Points Table Not Applicable for Bilateral Series
+                  </p>
+                  <p className="text-xs text-gray-600 max-w-md mx-auto">
+                    Points Tables are only maintained for franchise leagues, domestic tournaments, and multi-team series.
+                  </p>
+                  <div className="flex items-center justify-center gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => onTabChange && onTabChange('matches')}
+                      className="rounded-full bg-[#009270] px-4 py-1.5 text-xs font-bold text-white hover:bg-[#007a5e] transition"
+                    >
+                      View Matches
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onTabChange && onTabChange('stats')}
+                      className="rounded-full border border-gray-300 bg-white px-4 py-1.5 text-xs font-bold text-gray-700 hover:border-[#009270] hover:text-[#009270] transition"
+                    >
+                      View Stats
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="overflow-x-auto rounded-lg border border-gray-200">
+                  <table className="w-full text-left border-collapse text-xs">
+                    <thead>
+                      <tr className="bg-gray-50 text-[11px] font-bold uppercase text-gray-500 border-b border-gray-200">
+                        <th className="py-2.5 px-3">Teams</th>
+                        <th className="py-2.5 px-2 text-right">P</th>
+                        <th className="py-2.5 px-2 text-right">W</th>
+                        <th className="py-2.5 px-2 text-right">L</th>
+                        <th className="py-2.5 px-2 text-right">NR</th>
+                        <th className="py-2.5 px-2 text-right">PTS</th>
+                        <th className="py-2.5 px-3 text-right">NRR</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+                    </thead>
+                    <tbody className="divide-y divide-gray-100">
+                      {(series.pointsTable || []).map((row) => (
+                        <tr key={row.code} className="hover:bg-gray-50">
+                          <td className="py-2.5 px-3">
+                            <span className="inline-flex items-center gap-2 font-bold text-gray-900">
+                              <TeamFlag team={row.code} />
+                              {row.name}
+                            </span>
+                          </td>
+                          <td className="py-2.5 px-2 text-right tabular-nums">{row.played}</td>
+                          <td className="py-2.5 px-2 text-right tabular-nums font-semibold text-emerald-700">
+                            {row.won}
+                          </td>
+                          <td className="py-2.5 px-2 text-right tabular-nums text-rose-700">
+                            {row.lost}
+                          </td>
+                          <td className="py-2.5 px-2 text-right tabular-nums text-gray-500">
+                            {row.nr}
+                          </td>
+                          <td className="py-2.5 px-2 text-right tabular-nums font-black text-gray-900">
+                            {row.points}
+                          </td>
+                          <td className="py-2.5 px-3 text-right tabular-nums font-semibold text-gray-700">
+                            {row.nrr}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
             </div>
           )}
 
@@ -647,9 +681,10 @@ export function SeriesDetailPage({
                     className="group text-left rounded-lg border border-gray-200 overflow-hidden"
                   >
                     <img
-                      src={a.imageUrl}
+                      src={a.imageUrl || NEWS_FALLBACK_IMAGE}
                       alt={a.title}
-                      className="w-full h-24 object-cover group-hover:scale-105 transition"
+                      onError={handleNewsImageError}
+                      className="w-full aspect-video object-cover group-hover:scale-105 transition"
                     />
                     <p className="p-2 text-[11px] font-semibold text-gray-800 line-clamp-2">
                       {a.title}

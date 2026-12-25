@@ -1,5 +1,9 @@
 import { useEffect } from 'react';
-import { formatRelativeTime } from '../config.js';
+import {
+  NEWS_FALLBACK_IMAGE,
+  formatRelativeTime,
+  handleNewsImageError,
+} from '../config.js';
 
 export function ArticleModal({ article, onClose, onOpenRelatedMatch }) {
   useEffect(() => {
@@ -54,6 +58,15 @@ export function ArticleModal({ article, onClose, onOpenRelatedMatch }) {
           >
             ✕
           </button>
+        </div>
+
+        <div className="relative aspect-video w-full overflow-hidden rounded-lg bg-slate-100 mb-4">
+          <img
+            src={article.imageUrl || NEWS_FALLBACK_IMAGE}
+            alt={article.title}
+            onError={handleNewsImageError}
+            className="w-full h-full object-cover"
+          />
         </div>
 
         <p className="text-sm font-medium text-gray-700 bg-gray-50 border border-gray-200 rounded-lg p-3 mb-4">

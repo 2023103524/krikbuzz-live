@@ -166,7 +166,13 @@ export function MatchDetailPage({
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
         {/* Left / Main Column */}
         <div className="min-w-0 w-full lg:col-span-8 rounded-lg border border-gray-200 bg-white shadow-sm overflow-hidden">
-          <MatchHeader match={match} activeTab={activeTab} onSelectSeries={onSelectSeries} />
+          <MatchHeader
+            match={match}
+            activeTab={activeTab}
+            onSelectSeries={onSelectSeries}
+            lastSeq={lastSeq}
+            latestOutcome={balls?.[0]?.outcome || ''}
+          />
           <MatchSubTabs activeTab={activeTab} onTabChange={onTabChange} />
 
           {/* TAB: INFO */}
@@ -402,12 +408,13 @@ export function MatchDetailPage({
                   {/* Key Stats + Win Probability Bar */}
                   <div className="px-3.5 py-2.5 bg-gray-50 border-b border-gray-200 space-y-2">
                     <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-[11px] text-gray-600">
-                      {liveSummary.partnership && (
-                        <span>
-                          <strong className="text-gray-800">P&apos;SHIP:</strong>{' '}
-                          {liveSummary.partnership.runs}({liveSummary.partnership.balls})
-                        </span>
-                      )}
+                      {typeof liveSummary.partnership?.runs === 'number' &&
+                        typeof liveSummary.partnership?.balls === 'number' && (
+                          <span>
+                            <strong className="text-gray-800">P&apos;SHIP:</strong>{' '}
+                            {liveSummary.partnership.runs}({liveSummary.partnership.balls})
+                          </span>
+                        )}
                       {liveSummary.lastWicket && (
                         <span>
                           <strong className="text-gray-800">LAST WKT:</strong>{' '}
@@ -641,7 +648,10 @@ export function MatchDetailPage({
                   </button>
                 </div>
                 <div className="flex gap-2.5 overflow-x-auto no-scrollbar pb-1">
-                  {(videos || []).slice(0, 4).map((v) => {
+                  {(videos || [])
+                    .filter((v) => v.section === 'match')
+                    .slice(0, 5)
+                    .map((v) => {
                     const thumb =
                       v.thumbnailUrl ||
                       (v.youtubeId
@@ -816,7 +826,7 @@ export function MatchDetailPage({
                 </div>
               )}
 
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
                 <div className="rounded-lg border border-gray-200 bg-white p-3">
                   <p className="text-[10px] font-bold uppercase text-gray-400">Current RR</p>
                   <p className="text-base font-black text-gray-900 mt-0.5 tabular-nums">
@@ -840,14 +850,6 @@ export function MatchDetailPage({
                   <p className="text-base font-black text-gray-900 mt-0.5 tabular-nums">
                     {liveSummary?.last5Overs
                       ? `${liveSummary.last5Overs.runs}/${liveSummary.last5Overs.wickets}`
-                      : '—'}
-                  </p>
-                </div>
-                <div className="rounded-lg border border-gray-200 bg-white p-3">
-                  <p className="text-[10px] font-bold uppercase text-gray-400">Partnership</p>
-                  <p className="text-base font-black text-gray-900 mt-0.5 tabular-nums">
-                    {liveSummary?.partnership
-                      ? `${liveSummary.partnership.runs} (${liveSummary.partnership.balls})`
                       : '—'}
                   </p>
                 </div>

@@ -1139,8 +1139,8 @@ export async function buildLiveTabSummary(match) {
     activeBowlers,
     partnership: latestPartnership
       ? {
-          runs: latestPartnership.runs,
-          balls: latestPartnership.balls,
+          runs: latestPartnership.runs ?? latestPartnership.totalRuns ?? 0,
+          balls: latestPartnership.balls ?? latestPartnership.totalBalls ?? 0,
           batter1: latestPartnership.batter1,
           batter2: latestPartnership.batter2,
         }

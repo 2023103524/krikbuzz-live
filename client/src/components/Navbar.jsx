@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useAuth } from '../context/AuthContext.jsx';
+import { NEWS_CATEGORIES } from '../config.js';
 import { NavHistoryButtons } from './NavHistoryButtons.jsx';
 import { ASSOCIATE_TEAMS_LIST, TEST_TEAMS_LIST, TeamFlag } from './common/TeamFlag.jsx';
 
@@ -30,6 +31,7 @@ function getTickerLabel(match) {
 export function Navbar({
   activeSection,
   onSelectSection,
+  onSelectNewsCategory,
   onSelectTeam,
   wsStatus,
   onReconnect,
@@ -45,18 +47,27 @@ export function Navbar({
 }) {
   const { user, logout } = useAuth();
   const [teamsMenuOpen, setTeamsMenuOpen] = useState(false);
+  const [newsMenuOpen, setNewsMenuOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const closeTimerRef = useRef(null);
+  const newsCloseTimerRef = useRef(null);
   const teamsDropdownRef = useRef(null);
+  const newsDropdownRef = useRef(null);
 
   useEffect(() => {
     function handleOutside(event) {
       if (teamsDropdownRef.current && !teamsDropdownRef.current.contains(event.target)) {
         setTeamsMenuOpen(false);
       }
+      if (newsDropdownRef.current && !newsDropdownRef.current.contains(event.target)) {
+        setNewsMenuOpen(false);
+      }
     }
     function handleEsc(event) {
-      if (event.key === 'Escape') setTeamsMenuOpen(false);
+      if (event.key === 'Escape') {
+        setTeamsMenuOpen(false);
+        setNewsMenuOpen(false);
+      }
     }
     document.addEventListener('mousedown', handleOutside);
     document.addEventListener('keydown', handleEsc);
@@ -64,6 +75,7 @@ export function Navbar({
       document.removeEventListener('mousedown', handleOutside);
       document.removeEventListener('keydown', handleEsc);
       if (closeTimerRef.current) clearTimeout(closeTimerRef.current);
+      if (newsCloseTimerRef.current) clearTimeout(newsCloseTimerRef.current);
     };
   }, []);
 
@@ -72,6 +84,7 @@ export function Navbar({
       clearTimeout(closeTimerRef.current);
       closeTimerRef.current = null;
     }
+    setNewsMenuOpen(false);
     setTeamsMenuOpen(true);
   }
 
@@ -79,6 +92,22 @@ export function Navbar({
     if (closeTimerRef.current) clearTimeout(closeTimerRef.current);
     closeTimerRef.current = setTimeout(() => {
       setTeamsMenuOpen(false);
+    }, 150);
+  }
+
+  function openNewsMenu() {
+    if (newsCloseTimerRef.current) {
+      clearTimeout(newsCloseTimerRef.current);
+      newsCloseTimerRef.current = null;
+    }
+    setTeamsMenuOpen(false);
+    setNewsMenuOpen(true);
+  }
+
+  function scheduleCloseNewsMenu() {
+    if (newsCloseTimerRef.current) clearTimeout(newsCloseTimerRef.current);
+    newsCloseTimerRef.current = setTimeout(() => {
+      setNewsMenuOpen(false);
     }, 150);
   }
 
@@ -133,10 +162,77 @@ export function Navbar({
             >
               {NAV_ITEMS.map((item) => {
                 const isTeamsItem = item.id === 'teams';
+                const isNewsItem = item.id === 'news';
                 const isActive =
                   activeSection === item.id ||
                   (item.id === 'live_scores' && activeSection === 'live') ||
                   (isTeamsItem && activeSection === 'team_detail');
+
+                if (isNewsItem) {
+                  return (
+                    <div
+                      key={item.id}
+                      ref={newsDropdownRef}
+                      className="relative"
+                      onMouseEnter={openNewsMenu}
+                      onMouseLeave={scheduleCloseNewsMenu}
+                    >
+                      <button
+                        type="button"
+                        aria-haspopup="true"
+                        aria-expanded={newsMenuOpen}
+                        onClick={() => {
+                          if (newsMenuOpen) {
+                            setNewsMenuOpen(false);
+                            onSelectSection('news');
+                          } else {
+                            openNewsMenu();
+                          }
+                        }}
+                        className={`inline-flex items-center gap-1 px-2 py-1.5 rounded text-[13px] font-medium whitespace-nowrap transition ${
+                          isActive || newsMenuOpen
+                            ? 'bg-[#007358] text-white'
+                            : 'text-emerald-50 hover:bg-white/10'
+                        }`}
+                      >
+                        <span>News</span>
+                        <span className="text-[10px]" aria-hidden="true">
+                          ▾
+                        </span>
+                      </button>
+
+                      {newsMenuOpen && (
+                        <div className="absolute left-0 top-full mt-0 w-52 rounded-b-lg border border-gray-200 bg-white text-gray-800 shadow-xl z-50 py-1.5">
+                          <ul className="divide-y divide-gray-50">
+                            {NEWS_CATEGORIES.map((cat) => (
+                              <li key={cat.slug}>
+                                <a
+                                  href={
+                                    cat.slug === 'all-stories'
+                                      ? '/news'
+                                      : `/news?category=${encodeURIComponent(cat.slug)}`
+                                  }
+                                  onClick={(e) => {
+                                    e.preventDefault();
+                                    setNewsMenuOpen(false);
+                                    if (onSelectNewsCategory) {
+                                      onSelectNewsCategory(cat.slug);
+                                    } else {
+                                      onSelectSection('news');
+                                    }
+                                  }}
+                                  className="block px-3.5 py-2 text-[12px] font-medium text-gray-700 hover:bg-emerald-50 hover:text-[#009270] transition"
+                                >
+                                  {cat.label}
+                                </a>
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+                    </div>
+                  );
+                }
 
                 if (isTeamsItem) {
                   return (

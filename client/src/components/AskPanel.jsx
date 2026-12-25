@@ -14,6 +14,9 @@ export function AskPanel({ matchId }) {
   const [error, setError] = useState('');
   const [entries, setEntries] = useState([]);
   const recognitionRef = useRef(null);
+  const isSubmittingRef = useRef(false);
+  const micSessionHandledRef = useRef(false);
+  const lastSubmittedRef = useRef({ text: '', ts: 0 });
 
   const SpeechRecognitionCtor =
     typeof window !== 'undefined'
@@ -22,10 +25,21 @@ export function AskPanel({ matchId }) {
 
   async function submitQuestion(rawText) {
     const trimmed = rawText.trim();
-    if (!trimmed || asking) {
+    if (!trimmed || isSubmittingRef.current) {
       return;
     }
 
+    const now = Date.now();
+    const normalizedKey = trimmed.toLowerCase();
+    if (
+      lastSubmittedRef.current.text === normalizedKey &&
+      now - lastSubmittedRef.current.ts < 2500
+    ) {
+      return;
+    }
+
+    isSubmittingRef.current = true;
+    lastSubmittedRef.current = { text: normalizedKey, ts: now };
     setAsking(true);
     setError('');
     try {
@@ -45,7 +59,6 @@ export function AskPanel({ matchId }) {
           id: `${Date.now()}-${prev.length}`,
           question: data.question,
           answer: data.answer,
-          source: data.source,
           contextBallCount: data.contextBallCount,
           lastSeq: data.lastSeq,
         },
@@ -55,6 +68,7 @@ export function AskPanel({ matchId }) {
     } catch {
       setError('Network error while checking the live match feed.');
     } finally {
+      isSubmittingRef.current = false;
       setAsking(false);
     }
   }
@@ -70,31 +84,64 @@ export function AskPanel({ matchId }) {
       return;
     }
 
+    if (asking || isSubmittingRef.current) {
+      return;
+    }
+
     if (listening && recognitionRef.current) {
-      recognitionRef.current.stop();
+      try {
+        recognitionRef.current.stop();
+      } catch {}
       setListening(false);
       return;
     }
 
     setError('');
+    micSessionHandledRef.current = false;
     const recognition = new SpeechRecognitionCtor();
     recognition.lang = 'en-US';
+    recognition.continuous = false;
     recognition.interimResults = false;
     recognition.maxAlternatives = 1;
     recognitionRef.current = recognition;
 
     recognition.onstart = () => setListening(true);
-    recognition.onend = () => setListening(false);
+    recognition.onend = () => {
+      setListening(false);
+      if (recognitionRef.current === recognition) {
+        recognitionRef.current = null;
+      }
+    };
     recognition.onerror = () => {
       setListening(false);
-      setError('Could not capture voice query. Please type your question.');
+      if (!micSessionHandledRef.current) {
+        setError('Could not capture voice query. Please type your question.');
+      }
     };
     recognition.onresult = (event) => {
-      const spoken = event?.results?.[0]?.[0]?.transcript || '';
-      if (spoken.trim()) {
-        setQuestion(spoken.trim());
-        submitQuestion(spoken.trim());
+      if (micSessionHandledRef.current) {
+        return;
       }
+      let finalTranscript = '';
+      const startIndex = event.resultIndex || 0;
+      for (let i = startIndex; i < event.results.length; i += 1) {
+        const result = event.results[i];
+        if (result?.isFinal && result[0]?.transcript) {
+          finalTranscript += `${result[0].transcript} `;
+        }
+      }
+      const cleaned = finalTranscript.trim();
+      if (!cleaned) {
+        return;
+      }
+      micSessionHandledRef.current = true;
+      recognition.onresult = null;
+      try {
+        recognition.stop();
+      } catch {}
+      setListening(false);
+      setQuestion(cleaned);
+      submitQuestion(cleaned);
     };
 
     try {
@@ -197,11 +244,6 @@ export function AskPanel({ matchId }) {
                 <span className="inline-flex items-center rounded-full bg-white border border-gray-200 px-2.5 py-0.5 text-[10px] font-medium text-gray-500 tabular-nums">
                   Grounded in {item.contextBallCount} stored deliveries
                 </span>
-                {item.source === 'fallback' && (
-                  <span className="inline-flex items-center rounded-full bg-amber-50 border border-amber-200 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
-                    Deterministic DB facts
-                  </span>
-                )}
               </div>
             </article>
           ))}
