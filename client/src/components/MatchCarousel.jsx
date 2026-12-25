@@ -93,7 +93,7 @@ export function MatchCarousel({
   }
 
   return (
-    <section aria-label="Featured Matches" className="relative max-w-[980px] mx-auto px-2">
+    <section aria-label="Featured Matches" className="relative max-w-[980px] mx-auto px-2 overflow-hidden">
       {canScrollLeft && (
         <button
           type="button"
@@ -122,7 +122,7 @@ export function MatchCarousel({
 
       <div
         ref={scrollRef}
-        className="flex gap-3 overflow-x-auto scroll-smooth no-scrollbar py-3 px-1 snap-x"
+        className="flex gap-2.5 sm:gap-3 overflow-x-auto scroll-smooth no-scrollbar touch-pan-x py-3 px-0.5 sm:px-1 snap-x"
       >
         {merged.map((match) => {
           const isLive = match.status === 'live';
@@ -133,7 +133,7 @@ export function MatchCarousel({
           return (
             <article
               key={match.matchId}
-              className="min-w-[280px] max-w-[280px] shrink-0 snap-start bg-white rounded border border-gray-200 shadow-sm overflow-hidden flex flex-col justify-between"
+              className="w-[82vw] min-w-[260px] max-w-[280px] sm:w-[280px] sm:min-w-[280px] sm:max-w-[280px] shrink-0 snap-start bg-white rounded border border-gray-200 shadow-sm overflow-hidden flex flex-col justify-between"
             >
               <button
                 type="button"

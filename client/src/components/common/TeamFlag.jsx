@@ -67,6 +67,16 @@ const FLAG_CDN_CODES = {
   JERSEY: 'je',
   OMA: 'om',
   OMAN: 'om',
+  THA: 'th',
+  THAILAND: 'th',
+  UZB: 'uz',
+  UZBEKISTAN: 'uz',
+  BHR: 'bh',
+  BAHRAIN: 'bh',
+  MDV: 'mv',
+  MALDIVES: 'mv',
+  BHU: 'bt',
+  BHUTAN: 'bt',
 };
 
 const EMBLEM_STYLES = {
@@ -141,6 +151,11 @@ export const FULL_TEAM_NAMES = {
   VAN: 'Vanuatu',
   JER: 'Jersey',
   OMA: 'Oman',
+  THA: 'Thailand',
+  UZB: 'Uzbekistan',
+  BHR: 'Bahrain',
+  MDV: 'Maldives',
+  BHU: 'Bhutan',
   INDW: 'India Women',
   AUSW: 'Australia Women',
   ENGW: 'England Women',

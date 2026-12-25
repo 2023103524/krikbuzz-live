@@ -78,7 +78,7 @@ export function AuthModal({ isOpen, onClose, initialMode = 'login' }) {
               />
             </span>
             <h2 id="auth-modal-title" className="text-sm font-bold text-gray-900">
-              {mode === 'login' ? 'Sign In' : 'Create Account'}
+              {mode === 'login' ? 'Sign In' : 'Sign Up'}
             </h2>
           </div>
           <button
@@ -102,19 +102,19 @@ export function AuthModal({ isOpen, onClose, initialMode = 'login' }) {
               mode === 'login' ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500'
             }`}
           >
-            Login
+            Sign In
           </button>
           <button
             type="button"
             onClick={() => {
-              setMode('register');
+              setMode('signup');
               setError('');
             }}
             className={`rounded-md py-1.5 text-xs font-semibold transition ${
-              mode === 'register' ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500'
+              mode === 'signup' ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500'
             }`}
           >
-            Register
+            Sign Up
           </button>
         </div>
 
@@ -128,7 +128,7 @@ export function AuthModal({ isOpen, onClose, initialMode = 'login' }) {
         )}
 
         <form onSubmit={handleSubmit} className="space-y-3">
-          {mode === 'register' && (
+          {mode !== 'login' && (
             <div>
               <label className="block text-xs font-medium text-gray-700 mb-1">Name</label>
               <input

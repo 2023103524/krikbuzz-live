@@ -6,6 +6,7 @@ import {
   getOutcomeBadgeClass,
   getTeamBadgeColor,
 } from '../../config.js';
+import { useAuth } from '../../context/AuthContext.jsx';
 import { MatchHeader } from './MatchHeader.jsx';
 import { MatchSubTabs } from './MatchSubTabs.jsx';
 import { FeaturedVideosSidebar } from './FeaturedVideosSidebar.jsx';
@@ -19,6 +20,7 @@ import { BallFeed } from '../BallFeed.jsx';
 import { PredictionsPanel } from '../PredictionsPanel.jsx';
 import { ChatPanel } from '../ChatPanel.jsx';
 import { AskPanel } from '../AskPanel.jsx';
+import { InningsSummaryCard } from '../InningsSummaryCard.jsx';
 import { PlayerAvatar } from '../player/PlayerAvatar.jsx';
 import { TeamFlag, getFullTeamName } from '../common/TeamFlag.jsx';
 
@@ -52,13 +54,38 @@ export function MatchDetailPage({
   onSelectSeries,
   onPlayerClick,
   initialInteractiveMode = 'feed',
+  isOfflineSnapshot = false,
+  wicketAlertsEnabled = false,
+  onToggleWicketAlerts,
 }) {
+  const { user, authFetch } = useAuth();
   const [squads, setSquads] = useState({ home: [], away: [] });
   const [matchNews, setMatchNews] = useState([]);
   const [liveInteractiveMode, setLiveInteractiveMode] = useState(initialInteractiveMode);
   const [liveSummary, setLiveSummary] = useState(null);
+  const [simulatingBall, setSimulatingBall] = useState(false);
+  const [simError, setSimError] = useState('');
 
   const isDemo = match?.matchId === 'demo';
+
+  async function handleAdminSimulate() {
+    if (!match || simulatingBall) return;
+    setSimulatingBall(true);
+    setSimError('');
+    try {
+      const res = await authFetch(`/api/matches/${encodeURIComponent(match.matchId)}/simulate`, {
+        method: 'POST',
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setSimError(data.error || 'Simulation failed');
+      }
+    } catch {
+      setSimError('Network error while simulating delivery');
+    } finally {
+      setSimulatingBall(false);
+    }
+  }
 
   useEffect(() => {
     if (initialInteractiveMode) {
@@ -138,7 +165,7 @@ export function MatchDetailPage({
     <div className="max-w-[980px] mx-auto px-2 sm:px-3 py-3">
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
         {/* Left / Main Column */}
-        <div className="lg:col-span-8 rounded-lg border border-gray-200 bg-white shadow-sm overflow-hidden">
+        <div className="min-w-0 w-full lg:col-span-8 rounded-lg border border-gray-200 bg-white shadow-sm overflow-hidden">
           <MatchHeader match={match} activeTab={activeTab} onSelectSeries={onSelectSeries} />
           <MatchSubTabs activeTab={activeTab} onTabChange={onTabChange} />
 
@@ -225,7 +252,36 @@ export function MatchDetailPage({
                     : 'Match Yet to Start'}
                 </p>
 
-                <div className="flex items-center gap-2.5">
+              <div className="flex flex-wrap items-center gap-2">
+                  {isOfflineSnapshot && (
+                    <span className="rounded bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-900">
+                      Offline snapshot
+                    </span>
+                  )}
+                  {onToggleWicketAlerts && match.status === 'live' && (
+                    <button
+                      type="button"
+                      onClick={onToggleWicketAlerts}
+                      aria-pressed={wicketAlertsEnabled}
+                      className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold border transition ${
+                        wicketAlertsEnabled
+                          ? 'bg-emerald-50 border-[#009270] text-[#007358]'
+                          : 'bg-gray-50 border-gray-200 text-gray-600 hover:border-gray-300'
+                      }`}
+                    >
+                      {wicketAlertsEnabled ? 'Wicket Alerts On' : 'Wicket Alerts'}
+                    </button>
+                  )}
+                  {user?.role === 'admin' && match.status === 'live' && (
+                    <button
+                      type="button"
+                      onClick={handleAdminSimulate}
+                      disabled={simulatingBall}
+                      className="rounded-lg bg-amber-500 hover:bg-amber-600 text-white px-2.5 py-1 text-[10px] font-extrabold shadow-sm disabled:opacity-60 transition"
+                    >
+                      {simulatingBall ? 'Simulating...' : 'Admin: Simulate Ball'}
+                    </button>
+                  )}
                   {match.status === 'live' && liveSummary?.chase && (
                     <span className="text-[11px] font-bold text-gray-600 tabular-nums">
                       TAR: {liveSummary.chase.target} · REQ: {liveSummary.chase.reqRate}
@@ -240,6 +296,12 @@ export function MatchDetailPage({
                   </span>
                 </div>
               </div>
+
+              {simError && (
+                <p role="alert" className="text-xs text-red-600 font-medium">
+                  {simError}
+                </p>
+              )}
 
               {/* Big Stacked Team Scores */}
               <div className="rounded-xl border border-gray-200 bg-gray-50/70 p-4 space-y-2.5">
@@ -526,6 +588,8 @@ export function MatchDetailPage({
                 </div>
               )}
 
+              <InningsSummaryCard summaries={match.inningsSummaries} />
+
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
@@ -590,7 +654,7 @@ export function MatchDetailPage({
                         onClick={() => onSelectVideo(v)}
                         className="w-56 shrink-0 text-left group rounded-lg border border-gray-200 overflow-hidden hover:border-[#009270] transition"
                       >
-                        <div className="relative h-36 bg-gradient-to-br from-slate-900 to-emerald-950 overflow-hidden rounded-t flex items-center justify-center">
+                        <div className="relative w-full aspect-video bg-gradient-to-br from-slate-900 to-emerald-950 overflow-hidden rounded-t flex items-center justify-center">
                           {thumb && (
                             <img
                               src={thumb}
@@ -599,13 +663,17 @@ export function MatchDetailPage({
                               onError={(e) => {
                                 e.currentTarget.style.display = 'none';
                               }}
-                              className="w-full h-36 object-cover rounded-t"
+                              className="w-full h-full object-cover rounded-t"
                             />
                           )}
                           <span className="absolute inset-0 bg-black/20 group-hover:bg-black/30 transition" />
-                          <span className="relative z-10 inline-flex h-9 w-9 items-center justify-center rounded-full bg-black/60 text-white text-xs group-hover:bg-[#009270] transition">
-                            ▶
-                          </span>
+                          <div className="absolute inset-0 flex items-center justify-center z-10 pointer-events-none">
+                            <span className="inline-flex h-10 w-10 items-center justify-center rounded-full bg-black/65 text-white group-hover:bg-[#009270] group-hover:scale-110 transition-all shadow-md">
+                              <svg className="w-4 h-4 ml-0.5" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                                <path d="M8 5v14l11-7z" />
+                              </svg>
+                            </span>
+                          </div>
                           <span
                             className={`absolute bottom-1.5 right-1.5 z-10 rounded px-1 py-0.5 text-[9px] font-bold text-white ${
                               v.duration === 'LIVE' ? 'bg-red-600' : 'bg-black/75'
@@ -641,7 +709,7 @@ export function MatchDetailPage({
                         key={sub.id}
                         type="button"
                         onClick={() => setLiveInteractiveMode(sub.id)}
-                        className={`rounded-md py-1.5 text-[11px] sm:text-xs font-bold transition ${
+                        className={`min-h-[44px] sm:min-h-0 rounded-md py-1.5 px-1 text-[11px] sm:text-xs font-bold whitespace-nowrap transition ${
                           liveInteractiveMode === sub.id
                             ? 'bg-white text-[#009270] shadow-sm'
                             : 'text-gray-600 hover:text-gray-900'
@@ -662,6 +730,8 @@ export function MatchDetailPage({
                   {liveInteractiveMode === 'predictions' && (
                     <PredictionsPanel
                       matchId={match.matchId}
+                      match={match}
+                      balls={balls}
                       lastSeq={lastSeq}
                       leaderboard={leaderboard}
                       onLeaderboardLoaded={setLeaderboard}

@@ -1,8 +1,14 @@
 import { Router } from 'express';
 import { Match } from '../models/Match.js';
 import { Ball } from '../models/Ball.js';
+import { OverPrediction } from '../models/OverPrediction.js';
+import { User } from '../models/User.js';
 import { VALID_FORMATS } from '../services/formatRules.js';
-import { switchDemoFormat } from '../services/ballSimulator.js';
+import { simulateNextBall, switchDemoFormat } from '../services/ballSimulator.js';
+import { requireAdmin, requireAuth } from '../middleware/auth.js';
+import { processAndBroadcastChat } from '../services/chatHelper.js';
+import { handleAskMatch } from '../services/askHelper.js';
+import { getTopLeaderboard } from './leaderboard.js';
 import {
   buildAvatarLookup,
   buildLiveScorecard,
@@ -15,6 +21,7 @@ import {
 
 const router = Router();
 const VALID_STATUSES = new Set(['upcoming', 'live', 'innings_break', 'completed']);
+const VALID_OVER_BUCKETS = new Set(['0-5', '6-10', '11+']);
 
 router.get('/', async (req, res) => {
   try {
@@ -94,13 +101,14 @@ router.get('/:matchId/balls', async (req, res) => {
       return res.status(404).json({ error: 'Match not found' });
     }
 
-    if (req.query.afterSeq !== undefined) {
-      const afterSeq = Number(req.query.afterSeq);
-      if (!Number.isFinite(afterSeq) || afterSeq < 0) {
-        return res.status(400).json({ error: 'afterSeq must be a non-negative number' });
+    const rawSince = req.query.since !== undefined ? req.query.since : req.query.afterSeq;
+    if (rawSince !== undefined) {
+      const since = Number(rawSince);
+      if (!Number.isFinite(since) || since < 0) {
+        return res.status(400).json({ error: 'since must be a non-negative number' });
       }
 
-      const balls = await Ball.find({ matchId, seq: { $gt: afterSeq } })
+      const balls = await Ball.find({ matchId, seq: { $gt: since } })
         .select('-__v')
         .sort({ seq: 1 })
         .lean();
@@ -249,6 +257,158 @@ router.get('/:matchId/commentary', async (req, res) => {
     return res.status(200).json({ matchId: match.matchId, innings, ...payload });
   } catch (_err) {
     return res.status(500).json({ error: 'Failed to load full commentary' });
+  }
+});
+
+router.post('/:matchId/predictions', requireAuth, async (req, res) => {
+  try {
+    const { matchId } = req.params;
+    const match = await Match.findOne({ matchId }).lean();
+    if (!match) {
+      return res.status(404).json({ error: 'Match not found' });
+    }
+    if (match.status !== 'live') {
+      return res.status(409).json({ error: 'Predictions are only open during a live match' });
+    }
+
+    const rawInnings = req.body?.innings !== undefined ? Number(req.body.innings) : match.innings || 1;
+    const rawOver = Number(req.body?.over);
+    const bucket = typeof req.body?.bucket === 'string' ? req.body.bucket.trim() : '';
+
+    if (!Number.isInteger(rawInnings) || rawInnings < 1) {
+      return res.status(400).json({ error: 'innings must be a positive integer' });
+    }
+    if (!Number.isInteger(rawOver) || rawOver < 1) {
+      return res.status(400).json({ error: 'over must be a positive integer (1-based)' });
+    }
+    if (!VALID_OVER_BUCKETS.has(bucket)) {
+      return res.status(400).json({ error: 'bucket must be one of: 0-5, 6-10, 11+' });
+    }
+    if (match.oversLimit && rawOver > match.oversLimit) {
+      return res.status(400).json({ error: `over cannot exceed format limit (${match.oversLimit})` });
+    }
+
+    if (rawInnings < (match.innings || 1)) {
+      return res.status(409).json({ error: `Innings ${rawInnings} has already completed` });
+    }
+
+    if (rawInnings === (match.innings || 1)) {
+      const overIndex = rawOver - 1;
+      const currentOvers = match.score?.overs ?? 0;
+      const currentBalls = match.score?.balls ?? 0;
+      const overAlreadyStarted =
+        currentOvers > overIndex ||
+        (currentOvers === overIndex && currentBalls > 0) ||
+        Boolean(await Ball.exists({ matchId, innings: rawInnings, over: overIndex }));
+
+      if (overAlreadyStarted) {
+        return res.status(409).json({
+          error: `Predictions locked: Over ${rawOver} has already started`,
+        });
+      }
+    }
+
+    const created = await OverPrediction.create({
+      matchId,
+      userId: req.user.id,
+      innings: rawInnings,
+      over: rawOver,
+      bucket,
+    });
+
+    const saved = created.toObject();
+    delete saved.__v;
+    return res.status(201).json(saved);
+  } catch (err) {
+    if (err.code === 11000) {
+      return res.status(409).json({ error: 'Already predicted for this over' });
+    }
+    return res.status(500).json({ error: 'Failed to submit over prediction' });
+  }
+});
+
+router.get('/:matchId/predictions/me', requireAuth, async (req, res) => {
+  try {
+    const { matchId } = req.params;
+    const [predictions, user, pendingCount, wonCount, lostCount] = await Promise.all([
+      OverPrediction.find({ matchId, userId: req.user.id })
+        .select('-__v')
+        .sort({ innings: -1, over: -1 })
+        .limit(30)
+        .lean(),
+      User.findById(req.user.id).select('points').lean(),
+      OverPrediction.countDocuments({ matchId, userId: req.user.id, status: 'pending' }),
+      OverPrediction.countDocuments({ matchId, userId: req.user.id, status: 'won' }),
+      OverPrediction.countDocuments({ matchId, userId: req.user.id, status: 'lost' }),
+    ]);
+
+    return res.status(200).json({
+      matchId,
+      predictions,
+      totalPoints: user?.points ?? 0,
+      pendingCount,
+      wonCount,
+      lostCount,
+    });
+  } catch (_err) {
+    return res.status(500).json({ error: 'Failed to load over predictions' });
+  }
+});
+
+router.get('/:matchId/leaderboard', async (req, res) => {
+  try {
+    const rawLimit = Number(req.query.limit);
+    const limit =
+      Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(Math.floor(rawLimit), 50) : 10;
+    const leaderboard = await getTopLeaderboard(limit);
+    return res.status(200).json({ matchId: req.params.matchId, leaderboard });
+  } catch (_err) {
+    return res.status(500).json({ error: 'Failed to fetch leaderboard' });
+  }
+});
+
+router.post('/:matchId/chat', requireAuth, async (req, res) => {
+  try {
+    const result = await processAndBroadcastChat({
+      matchId: req.params.matchId,
+      user: req.user,
+      rawBody: req.body,
+    });
+    if (result.headers) {
+      for (const [k, v] of Object.entries(result.headers)) {
+        res.setHeader(k, v);
+      }
+    }
+    return res.status(result.status).json(result.body);
+  } catch (_err) {
+    return res.status(500).json({ error: 'Failed to send chat message' });
+  }
+});
+
+router.post('/:matchId/ask', async (req, res) => {
+  try {
+    const result = await handleAskMatch({
+      matchId: req.params.matchId,
+      rawQuestion: req.body?.question,
+    });
+    return res.status(result.status).json(result.body);
+  } catch (_err) {
+    return res.status(500).json({ error: 'Failed to answer match question' });
+  }
+});
+
+router.post('/:matchId/simulate', requireAuth, requireAdmin, async (req, res) => {
+  try {
+    const outcome = await simulateNextBall(req.params.matchId);
+    if (!outcome) {
+      return res.status(404).json({ error: 'Match not found or simulator busy' });
+    }
+    if (outcome.error) {
+      return res.status(409).json({ error: outcome.error });
+    }
+    return res.status(200).json(outcome);
+  } catch (_err) {
+    return res.status(500).json({ error: 'Failed to simulate delivery' });
   }
 });
 

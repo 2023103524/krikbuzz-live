@@ -239,6 +239,23 @@ const matchSchema = new mongoose.Schema(
       type: [inningsScoreSchema],
       default: [],
     },
+    inningsSummaries: {
+      type: [
+        new mongoose.Schema(
+          {
+            innings: { type: Number, required: true },
+            team: { type: String, required: true },
+            scoreText: { type: String, default: '' },
+            summary: { type: String, default: '' },
+            highlights: { type: [String], default: [] },
+            source: { type: String, default: 'fallback' },
+            createdAt: { type: Date, default: Date.now },
+          },
+          { _id: false }
+        ),
+      ],
+      default: [],
+    },
     squads: {
       home: { type: [squadPlayerSchema], default: [] },
       away: { type: [squadPlayerSchema], default: [] },

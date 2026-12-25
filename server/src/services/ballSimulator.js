@@ -1,9 +1,17 @@
 import { Match } from '../models/Match.js';
 import { Ball } from '../models/Ball.js';
 import { Prediction } from '../models/Prediction.js';
+import { OverPrediction } from '../models/OverPrediction.js';
 import { matchEvents } from './matchEvents.js';
-import { evaluatePredictionsForBall } from './predictionEvaluator.js';
-import { generateCommentary } from './llmService.js';
+import {
+  evaluatePredictionsForBall,
+  evaluatePredictionsForCompletedOver,
+} from './predictionEvaluator.js';
+import {
+  generateCommentary,
+  generateInningsSummary,
+  generateOneLineAINote,
+} from './llmService.js';
 import { FORMAT_RULES } from './formatRules.js';
 
 const MATCH_ID = 'demo';
@@ -270,6 +278,7 @@ function resetMatchFields(match, rules) {
   match.resultSummary = '';
   match.lastSeq = 0;
   match.inningsScores = [];
+  match.inningsSummaries = [];
   match.scorecard = [];
   match.lastSixBalls = [];
   match.currentDay = 1;
@@ -462,20 +471,57 @@ async function computeStrikerStatsAfterBall(matchId, innings, striker, delivery)
 
 async function enrichBallCommentary({ match, ball }) {
   try {
-    const aiCommentary = await generateCommentary({ match, ball });
+    const [aiNote, aiCommentary] = await Promise.all([
+      generateOneLineAINote({ match, ball }),
+      isKeyMoment(ball) ? generateCommentary({ match, ball }) : Promise.resolve(ball.commentary),
+    ]);
+
+    const updateFields = {};
+    if (aiNote) updateFields.aiNote = aiNote;
     if (aiCommentary && aiCommentary !== ball.commentary) {
+      updateFields.commentary = aiCommentary;
+    }
+
+    if (Object.keys(updateFields).length > 0) {
       await Ball.updateOne(
         { matchId: ball.matchId, seq: ball.seq },
-        { $set: { commentary: aiCommentary } }
+        { $set: updateFields }
       );
       matchEvents.emit('commentary_update', {
         matchId: ball.matchId,
         seq: ball.seq,
-        commentary: aiCommentary,
+        commentary: updateFields.commentary || ball.commentary,
+        aiNote: updateFields.aiNote || ball.aiNote || '',
       });
     }
   } catch (err) {
     console.error('[DEMO] AI commentary enrichment error:', err.message);
+  }
+}
+
+async function emitCompletedInningsSummary({ matchId, innings }) {
+  try {
+    const match = await Match.findOne({ matchId });
+    if (!match) return;
+    const scoreEntry = (match.inningsScores || []).find((s) => s.innings === innings);
+    if (!scoreEntry) return;
+    const inningsBalls = await Ball.find({ matchId, innings }).sort({ seq: 1 }).lean();
+    const summaryObj = await generateInningsSummary({
+      match: match.toObject(),
+      innings,
+      team: scoreEntry.team,
+      scoreObj: scoreEntry,
+      inningsBalls,
+    });
+    const remaining = (match.inningsSummaries || []).filter((s) => s.innings !== innings);
+    match.inningsSummaries = [...remaining, summaryObj].sort((a, b) => a.innings - b.innings);
+    await match.save();
+    matchEvents.emit('innings_summary', {
+      matchId,
+      inningsSummary: summaryObj,
+    });
+  } catch (err) {
+    console.error('[DEMO] Innings summary error:', err.message);
   }
 }
 
@@ -492,6 +538,7 @@ export async function resetDemoMatch({ emitReset = true } = {}) {
     await Promise.all([
       Ball.deleteMany({ matchId: MATCH_ID }),
       Prediction.deleteMany({ matchId: MATCH_ID }),
+      OverPrediction.deleteMany({ matchId: MATCH_ID }),
     ]);
     resetMatchFields(match, rules);
     await match.save();
@@ -522,22 +569,271 @@ function scheduleDemoReset() {
   }, RESET_PAUSE_MS);
 }
 
-async function createBallSafely(ballPayload) {
+async function createBallSafely(matchId, ballPayload) {
   try {
     const created = await Ball.create(ballPayload);
-    seq = ballPayload.seq + 1;
+    if (matchId === MATCH_ID) {
+      seq = ballPayload.seq + 1;
+    }
     return created;
   } catch (err) {
     if (err?.code === 11000) {
-      const lastBall = await Ball.findOne({ matchId: MATCH_ID })
+      const lastBall = await Ball.findOne({ matchId })
         .sort({ seq: -1 })
         .select('seq')
         .lean();
       const recoveredSeq = (lastBall?.seq || 0) + 1;
-      seq = recoveredSeq + 1;
+      if (matchId === MATCH_ID) {
+        seq = recoveredSeq + 1;
+      }
       return Ball.create({ ...ballPayload, seq: recoveredSeq });
     }
     throw err;
+  }
+}
+
+async function runSingleDelivery(matchId = MATCH_ID, { allowAutoReset = true } = {}) {
+  const match = await Match.findOne({ matchId });
+  if (!match) {
+    if (matchId === MATCH_ID) {
+      console.warn(`[DEMO] Match "${matchId}" not found; skipping simulator tick.`);
+    }
+    return null;
+  }
+
+  const rules = getRulesForMatch(match);
+
+  if (match.status === 'completed') {
+    if (allowAutoReset && matchId === MATCH_ID) {
+      scheduleDemoReset();
+      return null;
+    }
+    return { error: 'Match is already completed' };
+  }
+
+  if (match.status === 'upcoming') {
+    match.status = 'live';
+  }
+
+  ensureCreaseState(match);
+  const cs = match.creaseState;
+  const battingOrder = cs.battingOrder;
+  const ballInnings = match.innings;
+  const prevStatus = match.status;
+
+  const striker = battingOrder[cs.strikerIdx] || battingOrder[0];
+  const nonStriker = battingOrder[cs.nonStrikerIdx] || battingOrder[1] || striker;
+
+  const delivery = pickWeightedOutcome(rules.weights);
+  const nextSeq =
+    matchId === MATCH_ID
+      ? Math.max(seq, (match.lastSeq || 0) + 1)
+      : (match.lastSeq || 0) + 1;
+  const over = match.score.overs;
+  const ballInOver = delivery.isLegal ? match.score.balls + 1 : match.score.balls;
+  const bowler = getBowlerForOver(match, over);
+
+  let dismissalMode = '';
+  let dismissalFielder = '';
+  let dismissalText = '';
+  if (delivery.isWicket) {
+    dismissalFielder = getFielderForTeam(match);
+    const modeChoices = [
+      { mode: 'bowled', text: `b ${bowler}` },
+      { mode: 'caught', text: `c ${dismissalFielder} b ${bowler}` },
+      { mode: 'lbw', text: `lbw b ${bowler}` },
+    ];
+    const chosen = pickRandom(modeChoices);
+    dismissalMode = chosen.mode;
+    dismissalText = chosen.text;
+
+    const dismissed = Array.isArray(cs.dismissedIndices) ? [...cs.dismissedIndices] : [];
+    if (!dismissed.includes(cs.strikerIdx)) {
+      dismissed.push(cs.strikerIdx);
+    }
+    cs.dismissedIndices = dismissed;
+  }
+
+  const batterStats = await computeStrikerStatsAfterBall(
+    matchId,
+    ballInnings,
+    striker,
+    delivery
+  );
+
+  match.score.runs += delivery.runs;
+  if (delivery.isWicket) {
+    match.score.wickets += 1;
+  }
+  const completedOver = delivery.isLegal && match.score.balls + 1 === 6;
+  if (delivery.isLegal) {
+    match.score.balls += 1;
+    if (match.score.balls === 6) {
+      match.score.overs += 1;
+      match.score.balls = 0;
+    }
+  }
+
+  // Strict 2-batter crease progression & strike rotation
+  if (delivery.isWicket) {
+    if (cs.nextBatterIdx < battingOrder.length && match.score.wickets < MAX_WICKETS) {
+      cs.strikerIdx = cs.nextBatterIdx;
+      cs.nextBatterIdx += 1;
+    }
+  } else if (delivery.outcome === '1' || delivery.outcome === '3') {
+    const prevStriker = cs.strikerIdx;
+    cs.strikerIdx = cs.nonStrikerIdx;
+    cs.nonStrikerIdx = prevStriker;
+  }
+
+  if (completedOver) {
+    const prevStriker = cs.strikerIdx;
+    cs.strikerIdx = cs.nonStrikerIdx;
+    cs.nonStrikerIdx = prevStriker;
+    if (ballInnings === 2 && over === 0) {
+      maybeApplyLeagueImpactPlayer(match, ballInnings, match.score.overs, match.score.balls);
+    }
+  }
+
+  if (rules.format === 'TEST') {
+    match.currentSession = getTestSession(match.score.overs);
+    if (
+      delivery.isLegal &&
+      match.score.balls === 0 &&
+      match.score.overs > 0 &&
+      match.score.overs % 90 === 0
+    ) {
+      match.currentDay += 1;
+    }
+  }
+
+  match.lastSixBalls = [...match.lastSixBalls, delivery.outcome].slice(-6);
+
+  finalizeOrAdvanceAfterBall(match, rules);
+
+  const inningsEnded =
+    match.innings !== ballInnings || (prevStatus !== 'completed' && match.status === 'completed');
+
+  const commentary = buildRichDeliveryCommentary({
+    delivery,
+    striker,
+    nonStriker,
+    bowler,
+    fielder: dismissalFielder,
+    dismissalMode,
+    dismissalText,
+    batterStats,
+    match,
+  });
+  const highlightTag =
+    delivery.outcome === '4'
+      ? 'four'
+      : delivery.outcome === '6'
+      ? 'six'
+      : delivery.outcome === 'W'
+      ? 'wicket'
+      : delivery.outcome === 'WD' || delivery.outcome === 'NB'
+      ? 'other'
+      : 'none';
+
+  const ball = await createBallSafely(matchId, {
+    matchId,
+    seq: nextSeq,
+    innings: ballInnings,
+    over,
+    ballInOver,
+    outcome: delivery.outcome,
+    runs: delivery.runs,
+    extras: delivery.extras,
+    isWicket: delivery.isWicket,
+    batter: striker,
+    nonStriker,
+    dismissalText,
+    bowler,
+    commentary,
+    aiNote: buildFallbackBallNoteInline(match, {
+      over,
+      ballInOver,
+      outcome: delivery.outcome,
+      runs: delivery.runs,
+      isWicket: delivery.isWicket,
+      batter: striker,
+      bowler,
+    }),
+    highlightTag,
+  });
+
+  match.lastSeq = ball.seq;
+  await match.save();
+
+  const matchObj = match.toObject();
+  const ballObj = ball.toObject();
+
+  matchEvents.emit('ball', {
+    match: matchObj,
+    ball: ballObj,
+  });
+
+  // Asynchronous AI enrichment — never blocks ball broadcast
+  enrichBallCommentary({ match: matchObj, ball: ballObj });
+
+  try {
+    await evaluatePredictionsForBall(matchId, ballObj);
+    if (completedOver || inningsEnded) {
+      await evaluatePredictionsForCompletedOver({
+        matchId,
+        innings: ballInnings,
+        overIndex: over,
+      });
+    }
+  } catch (evalErr) {
+    console.error('[DEMO] Prediction evaluation error:', evalErr.message);
+  }
+
+  if (inningsEnded) {
+    emitCompletedInningsSummary({ matchId, innings: ballInnings });
+  }
+
+  if (matchId === MATCH_ID) {
+    console.log(
+      `[DEMO:${match.format}] seq=${ball.seq} ${over}.${ballInOver} ${delivery.outcome} | ${match.battingTeam} ${match.score.runs}/${match.score.wickets} (${match.score.overs}.${match.score.balls})`
+    );
+  }
+
+  if (allowAutoReset && matchId === MATCH_ID && matchObj.status === 'completed') {
+    scheduleDemoReset();
+  }
+
+  return { seq: ballObj.seq, ball: ballObj, match: matchObj };
+}
+
+function buildFallbackBallNoteInline(match, ball) {
+  const scoreStr = `${match.score?.runs ?? 0}/${match.score?.wickets ?? 0}`;
+  const overStr = `${ball.over}.${ball.ballInOver}`;
+  if (ball.isWicket || ball.outcome === 'W') {
+    return `Breakthrough at ${overStr}: ${ball.bowler} removes ${ball.batter} (${scoreStr}).`;
+  }
+  if (ball.outcome === '6') {
+    return `Six at ${overStr}: ${ball.batter} launches ${ball.bowler} over the ropes (${scoreStr}).`;
+  }
+  if (ball.outcome === '4') {
+    return `Boundary at ${overStr}: ${ball.batter} finds the fence off ${ball.bowler} (${scoreStr}).`;
+  }
+  return `${overStr}: ${ball.bowler} to ${ball.batter}, ${ball.outcome === '0' ? 'dot ball' : `${ball.runs} run(s)`} (${scoreStr}).`;
+}
+
+export async function simulateNextBall(matchId = MATCH_ID) {
+  if (isResetting && matchId === MATCH_ID) {
+    return { error: 'Match is resetting; retry in a moment' };
+  }
+  while (isTicking) {
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+  isTicking = true;
+  try {
+    return await runSingleDelivery(matchId, { allowAutoReset: false });
+  } finally {
+    isTicking = false;
   }
 }
 
@@ -546,181 +842,8 @@ async function tick() {
     return;
   }
   isTicking = true;
-
   try {
-    const match = await Match.findOne({ matchId: MATCH_ID });
-    if (!match) {
-      console.warn(`[DEMO] Match "${MATCH_ID}" not found; skipping simulator tick.`);
-      return;
-    }
-
-    const rules = getRulesForMatch(match);
-
-    if (match.status === 'completed') {
-      scheduleDemoReset();
-      return;
-    }
-
-    ensureCreaseState(match);
-    const cs = match.creaseState;
-    const battingOrder = cs.battingOrder;
-    const ballInnings = match.innings;
-
-    const striker = battingOrder[cs.strikerIdx] || battingOrder[0];
-    const nonStriker = battingOrder[cs.nonStrikerIdx] || battingOrder[1] || striker;
-
-    const delivery = pickWeightedOutcome(rules.weights);
-    const nextSeq = Math.max(seq, (match.lastSeq || 0) + 1);
-    const over = match.score.overs;
-    const ballInOver = delivery.isLegal ? match.score.balls + 1 : match.score.balls;
-    const bowler = getBowlerForOver(match, over);
-
-    let dismissalMode = '';
-    let dismissalFielder = '';
-    let dismissalText = '';
-    if (delivery.isWicket) {
-      dismissalFielder = getFielderForTeam(match);
-      const modeChoices = [
-        { mode: 'bowled', text: `b ${bowler}` },
-        { mode: 'caught', text: `c ${dismissalFielder} b ${bowler}` },
-        { mode: 'lbw', text: `lbw b ${bowler}` },
-      ];
-      const chosen = pickRandom(modeChoices);
-      dismissalMode = chosen.mode;
-      dismissalText = chosen.text;
-
-      const dismissed = Array.isArray(cs.dismissedIndices) ? [...cs.dismissedIndices] : [];
-      if (!dismissed.includes(cs.strikerIdx)) {
-        dismissed.push(cs.strikerIdx);
-      }
-      cs.dismissedIndices = dismissed;
-    }
-
-    const batterStats = await computeStrikerStatsAfterBall(
-      MATCH_ID,
-      ballInnings,
-      striker,
-      delivery
-    );
-
-    match.score.runs += delivery.runs;
-    if (delivery.isWicket) {
-      match.score.wickets += 1;
-    }
-    const completedOver = delivery.isLegal && match.score.balls + 1 === 6;
-    if (delivery.isLegal) {
-      match.score.balls += 1;
-      if (match.score.balls === 6) {
-        match.score.overs += 1;
-        match.score.balls = 0;
-      }
-    }
-
-    // Strict 2-batter crease progression & strike rotation
-    if (delivery.isWicket) {
-      if (cs.nextBatterIdx < battingOrder.length && match.score.wickets < MAX_WICKETS) {
-        cs.strikerIdx = cs.nextBatterIdx;
-        cs.nextBatterIdx += 1;
-      }
-    } else if (delivery.outcome === '1' || delivery.outcome === '3') {
-      const prevStriker = cs.strikerIdx;
-      cs.strikerIdx = cs.nonStrikerIdx;
-      cs.nonStrikerIdx = prevStriker;
-    }
-
-    if (completedOver) {
-      const prevStriker = cs.strikerIdx;
-      cs.strikerIdx = cs.nonStrikerIdx;
-      cs.nonStrikerIdx = prevStriker;
-      if (ballInnings === 2 && over === 0) {
-        maybeApplyLeagueImpactPlayer(match, ballInnings, match.score.overs, match.score.balls);
-      }
-    }
-
-    if (rules.format === 'TEST') {
-      match.currentSession = getTestSession(match.score.overs);
-      if (
-        delivery.isLegal &&
-        match.score.balls === 0 &&
-        match.score.overs > 0 &&
-        match.score.overs % 90 === 0
-      ) {
-        match.currentDay += 1;
-      }
-    }
-
-    match.lastSixBalls = [...match.lastSixBalls, delivery.outcome].slice(-6);
-
-    finalizeOrAdvanceAfterBall(match, rules);
-
-    const commentary = buildRichDeliveryCommentary({
-      delivery,
-      striker,
-      nonStriker,
-      bowler,
-      fielder: dismissalFielder,
-      dismissalMode,
-      dismissalText,
-      batterStats,
-      match,
-    });
-    const highlightTag =
-      delivery.outcome === '4'
-        ? 'four'
-        : delivery.outcome === '6'
-        ? 'six'
-        : delivery.outcome === 'W'
-        ? 'wicket'
-        : delivery.outcome === 'WD' || delivery.outcome === 'NB'
-        ? 'other'
-        : 'none';
-
-    const ball = await createBallSafely({
-      matchId: MATCH_ID,
-      seq: nextSeq,
-      innings: ballInnings,
-      over,
-      ballInOver,
-      outcome: delivery.outcome,
-      runs: delivery.runs,
-      extras: delivery.extras,
-      isWicket: delivery.isWicket,
-      batter: striker,
-      nonStriker,
-      dismissalText,
-      bowler,
-      commentary,
-      highlightTag,
-    });
-
-    match.lastSeq = ball.seq;
-    await match.save();
-
-    const matchObj = match.toObject();
-    const ballObj = ball.toObject();
-
-    matchEvents.emit('ball', {
-      match: matchObj,
-      ball: ballObj,
-    });
-
-    if (isKeyMoment(ballObj)) {
-      enrichBallCommentary({ match: matchObj, ball: ballObj });
-    }
-
-    try {
-      await evaluatePredictionsForBall(MATCH_ID, ballObj);
-    } catch (evalErr) {
-      console.error('[DEMO] Prediction evaluation error:', evalErr.message);
-    }
-
-    console.log(
-      `[DEMO:${match.format}] seq=${ball.seq} ${over}.${ballInOver} ${delivery.outcome} | ${match.battingTeam} ${match.score.runs}/${match.score.wickets} (${match.score.overs}.${match.score.balls})`
-    );
-
-    if (matchObj.status === 'completed') {
-      scheduleDemoReset();
-    }
+    await runSingleDelivery(MATCH_ID, { allowAutoReset: true });
   } catch (err) {
     console.error('[DEMO] Ball simulator error:', err.message);
   } finally {
@@ -747,6 +870,7 @@ export async function switchDemoFormat(format) {
   await Promise.all([
     Ball.deleteMany({ matchId: MATCH_ID }),
     Prediction.deleteMany({ matchId: MATCH_ID }),
+    OverPrediction.deleteMany({ matchId: MATCH_ID }),
   ]);
   resetMatchFields(match, rules);
   await match.save();

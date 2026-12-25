@@ -6,13 +6,17 @@ import { requireAuth } from '../middleware/auth.js';
 
 const router = Router();
 
+function normalizeRole(role) {
+  return role === 'admin' ? 'admin' : 'fan';
+}
+
 function formatUser(user) {
   return {
     id: user._id.toString(),
     name: user.name,
     email: user.email,
     points: user.points,
-    role: user.role,
+    role: normalizeRole(user.role),
   };
 }
 
@@ -26,14 +30,14 @@ function signToken(user) {
       id: user._id.toString(),
       email: user.email,
       name: user.name,
-      role: user.role,
+      role: normalizeRole(user.role),
     },
     secret,
     { expiresIn: '7d' }
   );
 }
 
-router.post('/register', async (req, res) => {
+async function handleSignup(req, res) {
   try {
     const { name, email, password } = req.body || {};
 
@@ -58,6 +62,7 @@ router.post('/register', async (req, res) => {
       name: name.trim(),
       email: normalizedEmail,
       passwordHash,
+      role: 'fan',
     });
 
     const token = signToken(user);
@@ -71,7 +76,10 @@ router.post('/register', async (req, res) => {
     }
     return res.status(500).json({ error: 'Failed to register user' });
   }
-});
+}
+
+router.post('/register', handleSignup);
+router.post('/signup', handleSignup);
 
 router.post('/login', async (req, res) => {
   try {

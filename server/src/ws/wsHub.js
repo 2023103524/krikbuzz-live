@@ -2,17 +2,21 @@ import { WebSocket, WebSocketServer } from 'ws';
 import { Match } from '../models/Match.js';
 import { Ball } from '../models/Ball.js';
 import { matchEvents } from '../services/matchEvents.js';
+import { createRedisPubSubAdapter } from './redisPubSub.js';
 
 const HEARTBEAT_INTERVAL_MS = 30000;
-const CATCHUP_LIMIT = 100;
+const CATCHUP_LIMIT = 200;
 
 const rooms = new Map();
 let wss = null;
 let heartbeatInterval = null;
+let redisAdapter = { mode: 'memory', publish: () => false, close: async () => {} };
 let onBallHandler = null;
 let onMatchResetHandler = null;
 let onPredictionsEvaluatedHandler = null;
+let onOverPredictionsEvaluatedHandler = null;
 let onCommentaryUpdateHandler = null;
+let onInningsSummaryHandler = null;
 
 function safeSend(ws, payload) {
   if (ws.readyState !== WebSocket.OPEN) {
@@ -20,6 +24,37 @@ function safeSend(ws, payload) {
   }
   const message = typeof payload === 'string' ? payload : JSON.stringify(payload);
   ws.send(message);
+}
+
+function sendFrameToClient(client, payload, serialized) {
+  if (client._replaying) {
+    client._pendingLive = client._pendingLive || [];
+    client._pendingLive.push(payload);
+    return;
+  }
+  if (payload?.type === 'ball') {
+    const ballSeq = payload.seq ?? payload.ball?.seq;
+    if (typeof ballSeq === 'number') {
+      if (typeof client._lastSentSeq === 'number' && ballSeq <= client._lastSentSeq) {
+        return;
+      }
+      client._lastSentSeq = ballSeq;
+    }
+  } else if (payload?.type === 'match_reset') {
+    client._lastSentSeq = payload.seq ?? 0;
+  }
+  safeSend(client, serialized || payload);
+}
+
+function broadcastLocalToMatch(matchId, payload) {
+  const room = rooms.get(matchId);
+  if (!room || room.size === 0) {
+    return;
+  }
+  const serialized = JSON.stringify(payload);
+  for (const client of room) {
+    sendFrameToClient(client, payload, serialized);
+  }
 }
 
 function joinRoom(ws, matchId) {
@@ -47,14 +82,8 @@ function leaveRoom(ws) {
 }
 
 export function broadcastToMatch(matchId, payload) {
-  const room = rooms.get(matchId);
-  if (!room || room.size === 0) {
-    return;
-  }
-  const serialized = JSON.stringify(payload);
-  for (const client of room) {
-    safeSend(client, serialized);
-  }
+  broadcastLocalToMatch(matchId, payload);
+  redisAdapter.publish(matchId, payload);
 }
 
 export function getWebSocketStats() {
@@ -65,29 +94,40 @@ export function getWebSocketStats() {
   return {
     connectedClients: wss ? wss.clients.size : 0,
     rooms: roomCounts,
+    pubsubMode: redisAdapter.mode,
+    redisReady: typeof redisAdapter.isReady === 'function' ? redisAdapter.isReady() : false,
   };
 }
 
-async function handleSubscribe(ws, msg) {
+async function handleSubscribe(ws, msg, { emitBallFramesOnSince = false } = {}) {
   const matchId =
     typeof msg.matchId === 'string' && msg.matchId.trim() ? msg.matchId.trim() : 'demo';
 
+  ws._replaying = true;
+  ws._pendingLive = [];
   joinRoom(ws, matchId);
-  safeSend(ws, { type: 'subscribed', matchId });
 
-  const lastSeq =
-    typeof msg.lastSeq === 'number' && Number.isFinite(msg.lastSeq) && msg.lastSeq >= 0
+  const rawSince =
+    typeof msg.since === 'number'
+      ? msg.since
+      : typeof msg.lastSeq === 'number'
       ? msg.lastSeq
-      : 0;
+      : null;
+  const lastSeq =
+    rawSince !== null && Number.isFinite(rawSince) && rawSince >= 0 ? rawSince : null;
+
+  safeSend(ws, { type: 'subscribed', matchId, since: lastSeq ?? 0 });
 
   try {
     const match = await Match.findOne({ matchId }).select('-__v').lean();
     if (!match) {
+      ws._replaying = false;
+      ws._pendingLive = [];
       safeSend(ws, { type: 'error', message: `Match "${matchId}" not found` });
       return;
     }
 
-    if (lastSeq > 0) {
+    if (lastSeq !== null && (lastSeq > 0 || emitBallFramesOnSince)) {
       const missedBalls = await Ball.find({ matchId, seq: { $gt: lastSeq } })
         .select('-__v')
         .sort({ seq: 1 })
@@ -95,14 +135,35 @@ async function handleSubscribe(ws, msg) {
         .lean();
 
       if (missedBalls.length > 0) {
-        safeSend(ws, {
-          type: 'catchup',
-          matchId,
-          balls: missedBalls,
-          match,
-          lastSeq: match.lastSeq,
-        });
-        return;
+        if (emitBallFramesOnSince) {
+          for (const b of missedBalls) {
+            if (typeof ws._lastSentSeq === 'number' && b.seq <= ws._lastSentSeq) {
+              continue;
+            }
+            ws._lastSentSeq = b.seq;
+            safeSend(ws, {
+              type: 'ball',
+              seq: b.seq,
+              matchId,
+              ball: b,
+              match,
+              lastSeq: match.lastSeq,
+              replayed: true,
+            });
+          }
+        } else {
+          ws._lastSentSeq = Math.max(
+            typeof ws._lastSentSeq === 'number' ? ws._lastSentSeq : 0,
+            missedBalls[missedBalls.length - 1].seq
+          );
+          safeSend(ws, {
+            type: 'catchup',
+            matchId,
+            balls: missedBalls,
+            match,
+            lastSeq: match.lastSeq,
+          });
+        }
       }
     }
 
@@ -112,7 +173,16 @@ async function handleSubscribe(ws, msg) {
       match,
       lastSeq: match.lastSeq,
     });
+
+    const pending = ws._pendingLive || [];
+    ws._pendingLive = [];
+    ws._replaying = false;
+    for (const queued of pending) {
+      sendFrameToClient(ws, queued);
+    }
   } catch (err) {
+    ws._replaying = false;
+    ws._pendingLive = [];
     console.error('[WS] Subscribe catch-up error:', err.message);
     safeSend(ws, { type: 'error', message: 'Failed to load match state' });
   }
@@ -124,6 +194,9 @@ export function initWebSocketHub(httpServer, { allowedOrigins = [] } = {}) {
   }
 
   const normalizedOrigins = allowedOrigins.map((origin) => origin.replace(/\/+$/, ''));
+  redisAdapter = createRedisPubSubAdapter(process.env.REDIS_URL, (remoteMatchId, remotePayload) => {
+    broadcastLocalToMatch(remoteMatchId, remotePayload);
+  });
 
   wss = new WebSocketServer({
     server: httpServer,
@@ -140,10 +213,41 @@ export function initWebSocketHub(httpServer, { allowedOrigins = [] } = {}) {
     },
   });
 
-  wss.on('connection', (ws) => {
+  wss.on('connection', (ws, req) => {
     ws.isAlive = true;
     ws.matchId = 'demo';
     ws.userId = null;
+    ws._replaying = false;
+    ws._pendingLive = [];
+    ws._lastSentSeq = null;
+
+    if (req?.url) {
+      try {
+        const parsedUrl = new URL(req.url, 'http://localhost');
+        const qMatchId = parsedUrl.searchParams.get('matchId');
+        const qSinceRaw = parsedUrl.searchParams.get('since');
+        if (qMatchId || qSinceRaw !== null) {
+          const parsedSince = qSinceRaw !== null ? Number(qSinceRaw) : null;
+          ws._lastSentSeq =
+            parsedSince !== null && Number.isFinite(parsedSince) && parsedSince >= 0
+              ? parsedSince
+              : null;
+          handleSubscribe(
+            ws,
+            {
+              matchId: qMatchId || 'demo',
+              since:
+                parsedSince !== null && Number.isFinite(parsedSince) && parsedSince >= 0
+                  ? parsedSince
+                  : undefined,
+            },
+            { emitBallFramesOnSince: qSinceRaw !== null }
+          );
+        }
+      } catch {
+        // Ignore malformed WS query strings; explicit subscribe still works
+      }
+    }
 
     ws.on('pong', () => {
       ws.isAlive = true;
@@ -164,7 +268,7 @@ export function initWebSocketHub(httpServer, { allowedOrigins = [] } = {}) {
       }
 
       if (msg.type === 'subscribe') {
-        handleSubscribe(ws, msg);
+        handleSubscribe(ws, msg, { emitBallFramesOnSince: false });
         return;
       }
 
@@ -210,6 +314,7 @@ export function initWebSocketHub(httpServer, { allowedOrigins = [] } = {}) {
   onBallHandler = ({ match, ball }) => {
     broadcastToMatch(match.matchId, {
       type: 'ball',
+      seq: ball.seq,
       matchId: match.matchId,
       ball,
       match,
@@ -251,21 +356,59 @@ export function initWebSocketHub(httpServer, { allowedOrigins = [] } = {}) {
     }
   };
 
-  onCommentaryUpdateHandler = ({ matchId, seq, commentary }) => {
+  onOverPredictionsEvaluatedHandler = ({
+    matchId,
+    innings,
+    over,
+    overRuns,
+    results = [],
+    leaderboard = null,
+  }) => {
+    for (const result of results) {
+      broadcastToMatch(matchId, {
+        type: 'over_prediction_result',
+        matchId,
+        innings,
+        over,
+        overRuns,
+        ...result,
+      });
+    }
+    if (leaderboard) {
+      broadcastToMatch(matchId, {
+        type: 'leaderboard_update',
+        matchId,
+        leaderboard,
+      });
+    }
+  };
+
+  onCommentaryUpdateHandler = ({ matchId, seq, commentary, aiNote }) => {
     broadcastToMatch(matchId, {
       type: 'commentary_update',
       matchId,
       seq,
       commentary,
+      aiNote: aiNote || '',
+    });
+  };
+
+  onInningsSummaryHandler = ({ matchId, inningsSummary }) => {
+    broadcastToMatch(matchId, {
+      type: 'innings_summary',
+      matchId,
+      inningsSummary,
     });
   };
 
   matchEvents.on('ball', onBallHandler);
   matchEvents.on('match_reset', onMatchResetHandler);
   matchEvents.on('predictions_evaluated', onPredictionsEvaluatedHandler);
+  matchEvents.on('over_predictions_evaluated', onOverPredictionsEvaluatedHandler);
   matchEvents.on('commentary_update', onCommentaryUpdateHandler);
+  matchEvents.on('innings_summary', onInningsSummaryHandler);
 
-  console.log('WebSocket hub initialized at /ws');
+  console.log(`WebSocket hub initialized at /ws (pubsub: ${redisAdapter.mode})`);
   return wss;
 }
 
@@ -287,11 +430,21 @@ export async function closeWebSocketHub() {
     matchEvents.off('predictions_evaluated', onPredictionsEvaluatedHandler);
     onPredictionsEvaluatedHandler = null;
   }
+  if (onOverPredictionsEvaluatedHandler) {
+    matchEvents.off('over_predictions_evaluated', onOverPredictionsEvaluatedHandler);
+    onOverPredictionsEvaluatedHandler = null;
+  }
   if (onCommentaryUpdateHandler) {
     matchEvents.off('commentary_update', onCommentaryUpdateHandler);
     onCommentaryUpdateHandler = null;
   }
+  if (onInningsSummaryHandler) {
+    matchEvents.off('innings_summary', onInningsSummaryHandler);
+    onInningsSummaryHandler = null;
+  }
 
+  await redisAdapter.close();
+  redisAdapter = { mode: 'memory', publish: () => false, close: async () => {} };
   rooms.clear();
 
   if (!wss) {

@@ -5,6 +5,7 @@ import cors from 'cors';
 import mongoose from 'mongoose';
 import { connectDB } from './config/db.js';
 import { ensureDemoMatch } from './config/seedDemoMatch.js';
+import { ensureRecentMatchesDec2026 } from './scripts/seedRecentMatchesDec2026.js';
 import { ensurePortalData } from './config/seedPortalData.js';
 import { ensurePlayers } from './config/seedPlayers.js';
 import { startBallSimulator, stopBallSimulator } from './services/ballSimulator.js';
@@ -46,13 +47,19 @@ app.use(
 );
 app.use(express.json());
 
+const healthPayload = () => ({
+  status: 'ok',
+  service: 'krikbuzz-live-api',
+  dbState: mongoose.connection.readyState === 1 ? 'connected' : 'disconnected',
+  timestamp: new Date().toISOString(),
+});
+
 app.get('/health', (_req, res) => {
-  res.status(200).json({
-    status: 'ok',
-    service: 'krikbuzz-live-api',
-    dbState: mongoose.connection.readyState === 1 ? 'connected' : 'disconnected',
-    timestamp: new Date().toISOString(),
-  });
+  res.status(200).json(healthPayload());
+});
+
+app.get('/api/health', (_req, res) => {
+  res.status(200).json(healthPayload());
 });
 
 app.get('/api/ws/stats', (_req, res) => {
@@ -94,6 +101,7 @@ process.on('SIGTERM', () => shutdown('SIGTERM'));
 async function start() {
   await connectDB();
   await ensureDemoMatch();
+  await ensureRecentMatchesDec2026();
   await ensurePortalData();
   await ensurePlayers();
   await startBallSimulator();

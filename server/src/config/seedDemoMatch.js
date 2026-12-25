@@ -799,6 +799,13 @@ export async function ensureDemoMatch() {
       existing.totalInnings = 2;
       dirty = true;
     }
+    if (seed.status === 'upcoming') {
+      const currentStart = existing.startTime ? new Date(existing.startTime).getTime() : 0;
+      if (!currentStart || currentStart <= now) {
+        existing.startTime = seed.startTime;
+        dirty = true;
+      }
+    }
     if (dirty) {
       await existing.save();
     }

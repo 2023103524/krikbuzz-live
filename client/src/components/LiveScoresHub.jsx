@@ -175,7 +175,7 @@ export function LiveScoresHub({
       {/* Main 2-Column Layout */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
         {/* Left Main Content */}
-        <div className="lg:col-span-8 space-y-3">
+        <div className="min-w-0 w-full lg:col-span-8 space-y-3">
           {subTab === 'current' && (
             <div className="rounded-lg bg-white border border-gray-200 p-4 space-y-3 shadow-sm">
               <h1 className="text-xl font-extrabold text-gray-900">Live Cricket Score</h1>

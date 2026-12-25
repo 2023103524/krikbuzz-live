@@ -22,7 +22,7 @@ export function requireAuth(req, res, next) {
       id: payload.id,
       email: payload.email,
       name: payload.name,
-      role: payload.role,
+      role: payload.role === 'admin' ? 'admin' : 'fan',
     };
     return next();
   } catch (err) {
@@ -30,4 +30,11 @@ export function requireAuth(req, res, next) {
       err.name === 'TokenExpiredError' ? 'Authentication token expired' : 'Invalid authentication token';
     return res.status(401).json({ error: message });
   }
+}
+
+export function requireAdmin(req, res, next) {
+  if (!req.user || req.user.role !== 'admin') {
+    return res.status(403).json({ error: 'Admin access required' });
+  }
+  return next();
 }

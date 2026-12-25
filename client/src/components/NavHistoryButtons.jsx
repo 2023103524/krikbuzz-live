@@ -12,7 +12,7 @@ export function NavHistoryButtons({
         disabled={!canGoBack}
         aria-label="Go back"
         title="Back"
-        className={`inline-flex h-7 w-7 items-center justify-center rounded-md border border-white/20 bg-white/10 text-white transition ${
+        className={`inline-flex h-6 w-6 sm:h-7 sm:w-7 items-center justify-center rounded-md border border-white/20 bg-white/10 text-white transition ${
           canGoBack
             ? 'hover:bg-white/25 active:scale-95 cursor-pointer'
             : 'opacity-40 cursor-not-allowed'
@@ -38,7 +38,7 @@ export function NavHistoryButtons({
         disabled={!canGoForward}
         aria-label="Go forward"
         title="Forward"
-        className={`inline-flex h-7 w-7 items-center justify-center rounded-md border border-white/20 bg-white/10 text-white transition ${
+        className={`inline-flex h-6 w-6 sm:h-7 sm:w-7 items-center justify-center rounded-md border border-white/20 bg-white/10 text-white transition ${
           canGoForward
             ? 'hover:bg-white/25 active:scale-95 cursor-pointer'
             : 'opacity-40 cursor-not-allowed'

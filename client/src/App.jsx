@@ -24,6 +24,7 @@ import { PlayerProfilePage } from './components/player/PlayerProfilePage.jsx';
 import { ArticleModal } from './components/ArticleModal.jsx';
 import { VideoModal } from './components/VideoModal.jsx';
 import { AuthModal } from './components/AuthModal.jsx';
+import { InfoModal } from './components/InfoModal.jsx';
 
 const FORMAT_FILTER_OPTIONS = ['ALL', 'T20', 'ODI', 'TEST'];
 
@@ -73,7 +74,14 @@ export default function App() {
   const [playerActionTarget, setPlayerActionTarget] = useState(null);
   const [perfModalState, setPerfModalState] = useState(null);
   const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [authModalMode, setAuthModalMode] = useState('login');
+  const [infoModalTopic, setInfoModalTopic] = useState('');
   const [switchingFormat, setSwitchingFormat] = useState(false);
+
+  function openAuth(mode = 'login') {
+    setAuthModalMode(mode === 'signup' ? 'signup' : 'login');
+    setAuthModalOpen(true);
+  }
 
   const {
     match,
@@ -82,12 +90,17 @@ export default function App() {
     status,
     lastUpdated,
     isLoading,
+    isOfflineSnapshot,
     reconnectNow,
     chatMessages,
     hydrateChatMessages,
     leaderboard,
     setLeaderboard,
     lastPredictionEvent,
+    wicketAlertsEnabled,
+    toggleWicketAlerts,
+    wicketToast,
+    clearWicketToast,
   } = useMatchSocket(MATCH_ID);
 
   const { isReminderSet, toggleReminder, toastMessage, clearToast } = useMatchReminders();
@@ -339,14 +352,14 @@ export default function App() {
   const showCarousel = activeSection === 'home' || activeSection === 'live';
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#E3E6E3] text-gray-900">
+    <div className="min-h-screen flex flex-col bg-[#E3E6E3] text-gray-900 overflow-x-hidden">
       <Navbar
         activeSection={activeSection}
         onSelectSection={(sec) => handleNavigateSection(sec)}
         onSelectTeam={handleSelectTeam}
         wsStatus={status}
         onReconnect={reconnectNow}
-        onOpenAuth={() => setAuthModalOpen(true)}
+        onOpenAuth={openAuth}
         matches={matchesList.map((m) => (m.matchId === 'demo' && match ? match : m))}
         tickerFormat={tickerFormat}
         onTickerFormatChange={setTickerFormat}
@@ -387,6 +400,19 @@ export default function App() {
             newsData={newsData}
             videos={videosList}
             liveMatch={match}
+            liveBalls={balls}
+            lastSeq={lastSeq}
+            isLoadingBalls={isLoading}
+            lastUpdated={lastUpdated}
+            isOfflineSnapshot={isOfflineSnapshot}
+            wicketAlertsEnabled={wicketAlertsEnabled}
+            onToggleWicketAlerts={toggleWicketAlerts}
+            chatMessages={chatMessages}
+            hydrateChatMessages={hydrateChatMessages}
+            leaderboard={leaderboard}
+            setLeaderboard={setLeaderboard}
+            lastPredictionEvent={lastPredictionEvent}
+            onOpenAuth={openAuth}
             onSelectArticle={handleSelectArticle}
             onSelectVideo={setSelectedVideo}
             onOpenLiveCentre={() => handleSelectMatchById('demo', 'live')}
@@ -430,7 +456,7 @@ export default function App() {
             leaderboard={leaderboard}
             setLeaderboard={setLeaderboard}
             lastPredictionEvent={lastPredictionEvent}
-            onOpenAuth={() => setAuthModalOpen(true)}
+            onOpenAuth={openAuth}
             videos={videosList}
             onSelectVideo={setSelectedVideo}
             onSelectArticle={handleSelectArticle}
@@ -439,6 +465,9 @@ export default function App() {
             onNavigateSection={(sec) => handleNavigateSection(sec)}
             onSelectSeries={handleSelectSeries}
             onPlayerClick={handlePlayerClick}
+            isOfflineSnapshot={isOfflineSnapshot}
+            wicketAlertsEnabled={wicketAlertsEnabled}
+            onToggleWicketAlerts={toggleWicketAlerts}
           />
         )}
 
@@ -603,21 +632,39 @@ export default function App() {
         )}
       </main>
 
-      <Footer onNavigateHome={() => handleNavigateSection('home')} />
+      <Footer
+        onNavigateHome={() => handleNavigateSection('home')}
+        onOpenInfo={(topic) => setInfoModalTopic(topic)}
+      />
 
-      {toastMessage && (
-        <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-40 w-[calc(100%-2rem)] max-w-md">
-          <div className="flex items-center justify-between gap-3 rounded-xl bg-gray-900 text-white px-4 py-2.5 text-xs shadow-lg">
-            <span>{toastMessage}</span>
-            <button
-              type="button"
-              onClick={clearToast}
-              aria-label="Dismiss notification"
-              className="text-gray-300 hover:text-white font-bold"
-            >
-              ✕
-            </button>
-          </div>
+      {(toastMessage || wicketToast) && (
+        <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-40 w-[calc(100%-2rem)] max-w-md space-y-2">
+          {wicketToast && (
+            <div className="flex items-center justify-between gap-3 rounded-xl bg-red-700 text-white px-4 py-2.5 text-xs shadow-lg font-semibold">
+              <span>{wicketToast}</span>
+              <button
+                type="button"
+                onClick={clearWicketToast}
+                aria-label="Dismiss wicket alert"
+                className="text-red-100 hover:text-white font-bold"
+              >
+                ✕
+              </button>
+            </div>
+          )}
+          {toastMessage && (
+            <div className="flex items-center justify-between gap-3 rounded-xl bg-gray-900 text-white px-4 py-2.5 text-xs shadow-lg">
+              <span>{toastMessage}</span>
+              <button
+                type="button"
+                onClick={clearToast}
+                aria-label="Dismiss notification"
+                className="text-gray-300 hover:text-white font-bold"
+              >
+                ✕
+              </button>
+            </div>
+          )}
         </div>
       )}
 
@@ -633,7 +680,16 @@ export default function App() {
         onOpenLive={() => handleSelectMatchById('demo', 'live')}
       />
 
-      <AuthModal isOpen={authModalOpen} onClose={() => setAuthModalOpen(false)} />
+      <AuthModal
+        isOpen={authModalOpen}
+        initialMode={authModalMode}
+        onClose={() => setAuthModalOpen(false)}
+      />
+
+      <InfoModal
+        topicKey={infoModalTopic}
+        onClose={() => setInfoModalTopic('')}
+      />
 
       <PlayerActionMenu
         target={playerActionTarget}

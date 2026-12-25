@@ -61,8 +61,10 @@ export function SeriesView({ onSelectMatch, onSelectSeries }) {
                 {tour.name}
               </a>
               <p className="text-[11px] text-gray-600 mt-0.5">
-                {tour.subtitle || `${tour.matches?.length || 0} Matches`}
-                {tour.dateRange ? ` • ${tour.dateRange}` : ''}
+                {tour.subtitle ||
+                  `${tour.matches?.length || 0} Matches${
+                    tour.dateRange ? ` • ${tour.dateRange}` : ''
+                  }`}
               </p>
             </div>
             <div className="flex items-center gap-2">

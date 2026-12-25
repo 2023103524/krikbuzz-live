@@ -1,8 +1,7 @@
 import { Router } from 'express';
 import { ChatMessage } from '../models/ChatMessage.js';
 import { requireAuth } from '../middleware/auth.js';
-import { broadcastToMatch } from '../ws/wsHub.js';
-import { moderateChatMessage } from '../services/llmService.js';
+import { processAndBroadcastChat } from '../services/chatHelper.js';
 
 const router = Router();
 
@@ -30,55 +29,17 @@ router.get('/:matchId', async (req, res) => {
 
 router.post('/:matchId', requireAuth, async (req, res) => {
   try {
-    const { matchId } = req.params;
-    const rawMessage = req.body?.message;
-
-    if (typeof rawMessage !== 'string') {
-      return res.status(400).json({ error: 'Message text is required' });
-    }
-
-    const message = rawMessage.trim();
-    if (!message) {
-      return res.status(400).json({ error: 'Message cannot be empty' });
-    }
-    if (message.length > 300) {
-      return res.status(400).json({ error: 'Message cannot exceed 300 characters' });
-    }
-
-    const moderation = await moderateChatMessage(message);
-    if (!moderation.allowed) {
-      await ChatMessage.create({
-        matchId,
-        userId: req.user.id,
-        userName: req.user.name,
-        message,
-        flagged: true,
-        moderationReason: moderation.reason || 'Blocked by moderation',
-      });
-
-      return res.status(422).json({
-        error: 'Message blocked by moderation',
-        reason: moderation.reason || 'Please keep the fan chat respectful.',
-      });
-    }
-
-    const doc = await ChatMessage.create({
-      matchId,
-      userId: req.user.id,
-      userName: req.user.name,
-      message,
+    const result = await processAndBroadcastChat({
+      matchId: req.params.matchId,
+      user: req.user,
+      rawBody: req.body,
     });
-
-    const savedMsg = doc.toObject();
-    delete savedMsg.__v;
-
-    broadcastToMatch(matchId, {
-      type: 'chat_message',
-      matchId,
-      message: savedMsg,
-    });
-
-    return res.status(201).json(savedMsg);
+    if (result.headers) {
+      for (const [k, v] of Object.entries(result.headers)) {
+        res.setHeader(k, v);
+      }
+    }
+    return res.status(result.status).json(result.body);
   } catch (_err) {
     return res.status(500).json({ error: 'Failed to send message' });
   }

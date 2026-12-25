@@ -54,6 +54,12 @@ const TEAM_DIRECTORY = [
   { code: 'VAN', name: 'Vanuatu', category: 'International', subGroup: 'Associate Teams', gender: 'Men' },
   { code: 'JER', name: 'Jersey', category: 'International', subGroup: 'Associate Teams', gender: 'Men' },
   { code: 'OMA', name: 'Oman', category: 'International', subGroup: 'Associate Teams', gender: 'Men' },
+  // Emerging International Associates (from Dec 2026 results)
+  { code: 'THA', name: 'Thailand', category: 'International', subGroup: 'International Associates', gender: 'Men' },
+  { code: 'UZB', name: 'Uzbekistan', category: 'International', subGroup: 'International Associates', gender: 'Men' },
+  { code: 'BHR', name: 'Bahrain', category: 'International', subGroup: 'International Associates', gender: 'Men' },
+  { code: 'MDV', name: 'Maldives', category: 'International', subGroup: 'International Associates', gender: 'Men' },
+  { code: 'BHU', name: 'Bhutan', category: 'International', subGroup: 'International Associates', gender: 'Men' },
   // League Teams
   { code: 'MI', name: 'Mumbai Indians', category: 'League', subGroup: 'Franchise Leagues', gender: 'Men' },
   { code: 'CSK', name: 'Chennai Super Kings', category: 'League', subGroup: 'Franchise Leagues', gender: 'Men' },
@@ -258,11 +264,12 @@ function formatSeriesDateRange(matches) {
 }
 
 function buildSeriesMetadata(seriesName, matches) {
+  const sorted = [...matches].sort((a, b) => new Date(a.startTime) - new Date(b.startTime));
   const formatCounts = new Map();
   const venuesSet = new Set();
   let status = 'completed';
 
-  for (const m of matches) {
+  for (const m of sorted) {
     const f = m.format || 'T20';
     formatCounts.set(f, (formatCounts.get(f) || 0) + 1);
     if (m.venue) venuesSet.add(m.venue);
@@ -273,18 +280,18 @@ function buildSeriesMetadata(seriesName, matches) {
   const formatParts = Array.from(formatCounts.entries()).map(
     ([f, count]) => `${count} ${f}${count === 1 ? '' : 's'}`
   );
-  const dateRange = formatSeriesDateRange(matches);
+  const dateRange = formatSeriesDateRange(sorted);
   return {
     seriesId: seriesName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, ''),
     name: seriesName,
-    format: matches[0]?.format || 'T20',
+    format: sorted[0]?.format || 'T20',
     formats: Array.from(formatCounts.keys()),
     subtitle: `${formatParts.join(', ')} • ${dateRange}`,
     dateRange,
     venues: Array.from(venuesSet),
     status,
-    matchCount: matches.length,
-    matches: [...matches].sort((a, b) => new Date(a.startTime) - new Date(b.startTime)),
+    matchCount: sorted.length,
+    matches: sorted,
   };
 }
 

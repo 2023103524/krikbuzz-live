@@ -145,8 +145,16 @@ export function CompletedMatches({ formatFilter, onSelectMatch }) {
               ))}
             </div>
 
-            <div className="mt-3 rounded-lg bg-emerald-50 border border-emerald-200 px-3 py-2 text-xs font-bold text-krik-dark">
-              {match.resultSummary || 'Completed'}
+            <div className="mt-3 rounded-lg bg-emerald-50 border border-emerald-200 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="font-bold text-krik-dark">
+                {match.resultSummary || 'Completed'}
+              </span>
+              {match.playerOfTheMatch?.name && (
+                <span className="text-[11px] font-semibold text-amber-800 bg-amber-100/80 border border-amber-200 rounded-full px-2.5 py-0.5">
+                  POTM: {match.playerOfTheMatch.name}
+                  {match.playerOfTheMatch.summary ? ` (${match.playerOfTheMatch.summary})` : ''}
+                </span>
+              )}
             </div>
           </article>
         );

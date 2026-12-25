@@ -8,7 +8,7 @@ function VideoCardImage({ video }) {
     (video.youtubeId ? `https://img.youtube.com/vi/${video.youtubeId}/hqdefault.jpg` : '');
 
   return (
-    <div className="relative w-full h-36 bg-gradient-to-br from-slate-800 via-emerald-900 to-slate-900 overflow-hidden rounded-t flex items-center justify-center">
+    <div className="relative w-full aspect-video bg-gradient-to-br from-slate-800 via-emerald-900 to-slate-900 overflow-hidden rounded-t flex items-center justify-center">
       {src && !imgError && (
         <img
           src={src}
@@ -19,9 +19,13 @@ function VideoCardImage({ video }) {
         />
       )}
       <span className="absolute inset-0 bg-black/20 group-hover:bg-black/30 transition" />
-      <span className="relative z-10 inline-flex h-11 w-11 items-center justify-center rounded-full bg-black/60 text-white text-base group-hover:bg-[#009270] transition">
-        ▶
-      </span>
+      <div className="absolute inset-0 flex items-center justify-center z-10 pointer-events-none">
+        <span className="inline-flex h-11 w-11 items-center justify-center rounded-full bg-black/65 text-white group-hover:bg-[#009270] group-hover:scale-110 transition-all shadow-md">
+          <svg className="w-4 h-4 ml-0.5" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <path d="M8 5v14l11-7z" />
+          </svg>
+        </span>
+      </div>
       <span
         className={`absolute bottom-2 right-2 z-10 rounded px-1.5 py-0.5 text-[10px] font-bold text-white ${
           video.duration === 'LIVE' ? 'bg-red-600' : 'bg-black/75'

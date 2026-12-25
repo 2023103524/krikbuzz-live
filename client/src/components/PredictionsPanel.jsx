@@ -1,20 +1,27 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { API_URL } from '../config.js';
 import { useAuth } from '../context/AuthContext.jsx';
 
-const PREDICTION_OPTIONS = [
-  { id: 'dot', label: 'Dot (0)', pts: '+10 pts', style: 'border-gray-300 bg-gray-50 hover:bg-gray-100 text-gray-800' },
-  { id: 'runs', label: 'Runs (1–3)', pts: '+10 pts', style: 'border-slate-300 bg-slate-50 hover:bg-slate-100 text-slate-800' },
-  { id: 'boundary', label: 'Boundary (4/6)', pts: '+20 pts', style: 'border-blue-300 bg-blue-50 hover:bg-blue-100 text-blue-900' },
-  { id: 'wicket', label: 'Wicket (W)', pts: '+30 pts', style: 'border-red-300 bg-red-50 hover:bg-red-100 text-red-900' },
+const BUCKET_OPTIONS = [
+  {
+    id: '0-5',
+    label: '0–5 Runs',
+    desc: 'Tight / wickets',
+    style: 'border-slate-300 bg-slate-50 hover:bg-slate-100 text-slate-900',
+  },
+  {
+    id: '6-10',
+    label: '6–10 Runs',
+    desc: 'Steady scoring',
+    style: 'border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-900',
+  },
+  {
+    id: '11+',
+    label: '11+ Runs',
+    desc: 'Big over',
+    style: 'border-purple-300 bg-purple-50 hover:bg-purple-100 text-purple-900',
+  },
 ];
-
-const OUTCOME_LABELS = {
-  dot: 'Dot (0)',
-  runs: 'Runs (1–3)',
-  boundary: 'Boundary (4/6)',
-  wicket: 'Wicket (W)',
-};
 
 function StatusPill({ status, pointsAwarded }) {
   if (status === 'won') {
@@ -40,6 +47,8 @@ function StatusPill({ status, pointsAwarded }) {
 
 export function PredictionsPanel({
   matchId,
+  match,
+  balls = [],
   lastSeq,
   leaderboard,
   onLeaderboardLoaded,
@@ -49,12 +58,29 @@ export function PredictionsPanel({
   const { user, authFetch, refreshUser } = useAuth();
   const [predictions, setPredictions] = useState([]);
   const [stats, setStats] = useState({ totalPoints: 0, pendingCount: 0, wonCount: 0, lostCount: 0 });
+  const [loading, setLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [feedback, setFeedback] = useState('');
 
+  const currentInnings = match?.innings || 1;
+  const completedOvers = match?.score?.overs ?? 0;
+  const ballsInCurrentOver = match?.score?.balls ?? 0;
+
+  const overAlreadyStarted = useMemo(() => {
+    if (ballsInCurrentOver > 0) return true;
+    return balls.some(
+      (b) => !b.isDivider && (b.innings || 1) === currentInnings && b.over === completedOvers
+    );
+  }, [balls, ballsInCurrentOver, completedOvers, currentInnings]);
+
+  const currentOverNumber = completedOvers + 1;
+  const nextOpenOver = overAlreadyStarted ? currentOverNumber + 1 : currentOverNumber;
+  const atOversLimit = Boolean(match?.oversLimit && nextOpenOver > match.oversLimit);
+  const isLive = match?.status === 'live' && !atOversLimit;
+
   const loadLeaderboard = useCallback(async () => {
     try {
-      const res = await fetch(`${API_URL}/api/leaderboard?limit=10`);
+      const res = await fetch(`${API_URL}/api/matches/${encodeURIComponent(matchId)}/leaderboard?limit=10`);
       if (res.ok) {
         const data = await res.json();
         if (Array.isArray(data.leaderboard)) {
@@ -64,15 +90,18 @@ export function PredictionsPanel({
     } catch {
       // Ignore transient network errors
     }
-  }, [onLeaderboardLoaded]);
+  }, [matchId, onLeaderboardLoaded]);
 
   const loadMyPredictions = useCallback(async () => {
     if (!user) {
       setPredictions([]);
       return;
     }
+    setLoading(true);
     try {
-      const res = await authFetch(`/api/predictions/me?matchId=${encodeURIComponent(matchId)}`);
+      const res = await authFetch(
+        `/api/matches/${encodeURIComponent(matchId)}/predictions/me`
+      );
       if (res.ok) {
         const data = await res.json();
         setPredictions(Array.isArray(data.predictions) ? data.predictions : []);
@@ -84,7 +113,9 @@ export function PredictionsPanel({
         });
       }
     } catch {
-      // Ignore transient network errors
+      // Ignore transient errors
+    } finally {
+      setLoading(false);
     }
   }, [authFetch, matchId, user]);
 
@@ -99,8 +130,9 @@ export function PredictionsPanel({
   useEffect(() => {
     if (lastSeq === 0) {
       loadMyPredictions();
+      loadLeaderboard();
     }
-  }, [lastSeq, loadMyPredictions]);
+  }, [lastSeq, loadLeaderboard, loadMyPredictions]);
 
   useEffect(() => {
     if (!lastPredictionEvent || !user) {
@@ -112,30 +144,40 @@ export function PredictionsPanel({
     }
   }, [lastPredictionEvent, loadMyPredictions, refreshUser, user]);
 
-  const nextTargetSeq = lastSeq + 1;
-  const activePrediction = predictions.find((p) => p.targetSeq === nextTargetSeq);
+  const activePrediction = predictions.find(
+    (p) => p.innings === currentInnings && p.over === nextOpenOver
+  );
 
-  async function handlePredict(predictedOutcome) {
-    if (submitting || activePrediction) {
+  async function handlePredict(bucket) {
+    if (submitting || activePrediction || !isLive) {
       return;
     }
     setSubmitting(true);
     setFeedback('');
 
     try {
-      const res = await authFetch('/api/predictions', {
+      const res = await authFetch(`/api/matches/${encodeURIComponent(matchId)}/predictions`, {
         method: 'POST',
-        body: JSON.stringify({ matchId, predictedOutcome }),
+        body: JSON.stringify({
+          innings: currentInnings,
+          over: nextOpenOver,
+          bucket,
+        }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setFeedback(data.error || 'Could not submit prediction');
+        setFeedback(data.error || 'Could not submit over prediction');
         if (res.status === 409) {
           await loadMyPredictions();
         }
         return;
       }
-      setPredictions((prev) => [data, ...prev.filter((p) => p.targetSeq !== data.targetSeq)].slice(0, 20));
+      setPredictions((prev) =>
+        [
+          data,
+          ...prev.filter((p) => !(p.innings === data.innings && p.over === data.over)),
+        ].slice(0, 20)
+      );
     } catch {
       setFeedback('Network error while submitting prediction');
     } finally {
@@ -145,87 +187,129 @@ export function PredictionsPanel({
 
   return (
     <div className="space-y-4">
-      <section className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
+      <section
+        aria-label="Over Run Predictions"
+        className="rounded-xl border border-gray-200 bg-white p-3.5 sm:p-4 shadow-sm space-y-3"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-sm font-bold text-gray-900">Next-Over Runs Predictor</h2>
+            <p className="text-[11px] text-gray-500">
+              Scoring: <strong>10 pts</strong> exact bucket · <strong>3 pts</strong> adjacent bucket
+            </p>
+          </div>
+          {isLive ? (
+            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 text-[11px] font-bold text-[#009270] tabular-nums">
+              {overAlreadyStarted
+                ? `Ov ${currentOverNumber} Locked · Open: Inn ${currentInnings} Ov ${nextOpenOver}`
+                : `Open: Inn ${currentInnings} Ov ${nextOpenOver}`}
+            </span>
+          ) : (
+            <span className="inline-flex items-center rounded-full bg-gray-100 border border-gray-200 px-2.5 py-0.5 text-[11px] font-semibold text-gray-600">
+              Locked
+            </span>
+          )}
+        </div>
+
         {!user ? (
-          <div className="text-center py-4">
-            <h2 className="text-sm font-bold text-gray-900">Ball-by-Ball Predictions</h2>
-            <p className="text-xs text-gray-500 mt-1 mb-3">
-              Predict the next delivery outcome to earn points and climb the live leaderboard.
+          <div className="rounded-lg bg-gray-50 border border-gray-200 p-4 text-center space-y-2.5">
+            <p className="text-xs text-gray-600">
+              Sign in as a fan to predict runs in Over {nextOpenOver} before its first ball is bowled.
             </p>
             <button
               type="button"
-              onClick={onOpenAuth}
-              className="rounded-lg bg-krik-green px-4 py-2 text-xs font-bold text-white hover:bg-krik-dark transition"
+              onClick={() => onOpenAuth('login')}
+              className="min-h-[44px] sm:min-h-0 w-full sm:w-auto rounded-lg bg-[#009270] px-4 py-2 text-xs font-bold text-white hover:bg-[#007a5e] transition"
             >
               Sign in to Predict
             </button>
           </div>
         ) : (
           <>
-            <div className="flex items-center justify-between gap-2 mb-3">
-              <span className="inline-flex items-center rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 text-xs font-bold text-krik-green tabular-nums">
-                Predict Ball #{nextTargetSeq}
+            <div className="flex items-center justify-between text-xs text-gray-600 bg-gray-50 rounded-lg px-3 py-1.5 border border-gray-100">
+              <span>
+                1 prediction allowed per over ·{' '}
+                {overAlreadyStarted
+                  ? `Over ${currentOverNumber} in progress`
+                  : `Locks when Over ${nextOpenOver} starts`}
               </span>
-              <span className="text-xs text-gray-500 tabular-nums">
-                <strong className="text-gray-800">{stats.totalPoints}</strong> pts ·{' '}
-                {stats.wonCount}W / {stats.lostCount}L
+              <span className="tabular-nums font-semibold">
+                <strong className="text-gray-900">{stats.totalPoints}</strong> pts ({stats.wonCount}W /{' '}
+                {stats.lostCount}L)
               </span>
             </div>
 
             {activePrediction && (
-              <div className="mb-3 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-900">
-                Locked in! You picked{' '}
-                <strong>{OUTCOME_LABELS[activePrediction.predictedOutcome]}</strong> for Ball #
-                {nextTargetSeq}.
+              <div
+                role="status"
+                className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-900"
+              >
+                Prediction locked for <strong>Inn {currentInnings} Over {nextOpenOver}</strong>:{' '}
+                <strong>{activePrediction.bucket} runs</strong>
               </div>
             )}
 
             {feedback && (
-              <div className="mb-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+              <div
+                role="alert"
+                className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900"
+              >
                 {feedback}
               </div>
             )}
 
-            <div className="grid grid-cols-2 gap-2.5">
-              {PREDICTION_OPTIONS.map((opt) => {
-                const isSelected = activePrediction?.predictedOutcome === opt.id;
+            <div className="grid grid-cols-3 gap-2" role="group" aria-label="Runs bucket options">
+              {BUCKET_OPTIONS.map((opt) => {
+                const isSelected = activePrediction?.bucket === opt.id;
+                const disabled = submitting || Boolean(activePrediction) || !isLive;
                 return (
                   <button
                     key={opt.id}
                     type="button"
-                    disabled={submitting || Boolean(activePrediction)}
+                    tabIndex={0}
+                    disabled={disabled}
+                    aria-pressed={isSelected}
                     onClick={() => handlePredict(opt.id)}
-                    className={`rounded-xl border px-3 py-3 text-left transition active:scale-98 disabled:opacity-60 ${
+                    className={`min-h-[48px] rounded-xl border px-2 sm:px-2.5 py-2.5 text-center transition disabled:opacity-55 ${
                       isSelected
-                        ? 'border-krik-green bg-emerald-50 ring-2 ring-krik-green/30 text-krik-dark'
+                        ? 'border-[#009270] bg-emerald-50 ring-2 ring-[#009270]/30 text-[#007358]'
                         : opt.style
                     }`}
                   >
-                    <span className="block text-sm font-bold">{opt.label}</span>
-                    <span className="block text-[11px] font-medium opacity-75">{opt.pts}</span>
+                    <span className="block text-xs sm:text-sm font-extrabold">{opt.label}</span>
+                    <span className="block text-[10px] opacity-75 mt-0.5">{opt.desc}</span>
                   </button>
                 );
               })}
             </div>
 
-            {predictions.length > 0 && (
-              <div className="mt-4 pt-3 border-t border-gray-100">
-                <h3 className="text-xs font-bold uppercase tracking-wider text-gray-400 mb-2">
-                  Recent Predictions
+            {loading ? (
+              <p className="text-xs text-gray-400">Loading your predictions...</p>
+            ) : predictions.length === 0 ? (
+              <p className="text-xs text-gray-400">
+                Pick a run bucket above to lock in your first over prediction.
+              </p>
+            ) : (
+              <div className="pt-2 border-t border-gray-100">
+                <h3 className="text-[11px] font-bold uppercase tracking-wider text-gray-400 mb-1.5">
+                  My Over Predictions
                 </h3>
                 <ul className="divide-y divide-gray-100">
-                  {predictions.slice(0, 8).map((pred) => (
+                  {predictions.slice(0, 6).map((pred) => (
                     <li
-                      key={pred._id || `${pred.matchId}-${pred.targetSeq}`}
-                      className="py-2 flex items-center justify-between gap-2 text-xs"
+                      key={pred._id || `${pred.matchId}-${pred.innings}-${pred.over}`}
+                      className="py-1.5 flex items-center justify-between gap-2 text-xs"
                     >
                       <div className="flex items-center gap-2 min-w-0">
                         <span className="font-mono font-semibold text-gray-500 tabular-nums">
-                          #{pred.targetSeq}
+                          Inn {pred.innings} · Ov {pred.over}
                         </span>
-                        <span className="font-medium text-gray-800 truncate">
-                          {OUTCOME_LABELS[pred.predictedOutcome] || pred.predictedOutcome}
-                        </span>
+                        <span className="font-bold text-gray-800">{pred.bucket}</span>
+                        {typeof pred.actualRuns === 'number' && (
+                          <span className="text-[11px] text-gray-500 tabular-nums">
+                            (Actual: {pred.actualRuns} runs)
+                          </span>
+                        )}
                       </div>
                       <StatusPill status={pred.status} pointsAwarded={pred.pointsAwarded} />
                     </li>
@@ -237,15 +321,18 @@ export function PredictionsPanel({
         )}
       </section>
 
-      <section className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
-        <div className="flex items-center justify-between mb-2.5">
+      <section
+        aria-label="Live Fan Leaderboard"
+        className="rounded-xl border border-gray-200 bg-white p-3.5 sm:p-4 shadow-sm"
+      >
+        <div className="flex items-center justify-between mb-2">
           <h2 className="text-sm font-bold text-gray-900">Live Leaderboard</h2>
           <span className="text-[11px] text-gray-400">Top 10 Fans</span>
         </div>
 
         {leaderboard.length === 0 ? (
           <p className="text-xs text-gray-500 py-3 text-center">
-            No fan scores yet. Predict a ball to top the board!
+            No fan scores yet. Predict an over to climb the board!
           </p>
         ) : (
           <ul className="divide-y divide-gray-100">
@@ -255,7 +342,7 @@ export function PredictionsPanel({
                 <li
                   key={entry.id}
                   className={`py-2 px-2 rounded-md flex items-center justify-between gap-2 text-xs ${
-                    isSelf ? 'bg-emerald-50 font-bold text-krik-dark' : 'text-gray-700'
+                    isSelf ? 'bg-emerald-50 font-bold text-[#007358]' : 'text-gray-700'
                   }`}
                 >
                   <div className="flex items-center gap-2.5 min-w-0">

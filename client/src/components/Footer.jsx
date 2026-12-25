@@ -1,12 +1,19 @@
-export function Footer({ onNavigateHome }) {
+export function Footer({ onNavigateHome, onOpenInfo }) {
+  function openTopic(e, topic) {
+    e.preventDefault();
+    if (onOpenInfo) {
+      onOpenInfo(topic);
+    }
+  }
+
   return (
     <footer className="bg-[#4b4b4b] text-gray-200 mt-8 border-t border-gray-600">
       <div className="max-w-[980px] mx-auto px-4 py-8">
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-8">
+        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-6 sm:gap-8">
           {/* Column 1: Brand Wordmark */}
-          <div className="col-span-2 sm:col-span-1 flex items-start">
+          <div className="sm:col-span-2 md:col-span-1 flex items-start">
             <a
-              href="#top"
+              href="/"
               onClick={(e) => {
                 if (onNavigateHome) {
                   e.preventDefault();
@@ -32,26 +39,28 @@ export function Footer({ onNavigateHome }) {
             </h3>
             <ul className="space-y-2.5 text-[12px]">
               <li>
-                <a
-                  href="#apps-android"
-                  className="inline-flex items-center gap-2.5 text-gray-200 hover:text-white hover:underline transition"
+                <button
+                  type="button"
+                  onClick={(e) => openTopic(e, 'android')}
+                  className="inline-flex items-center gap-2.5 text-gray-200 hover:text-white hover:underline transition text-left"
                 >
                   <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                     <path d="M17.6 9.48l1.84-3.18c.16-.31.04-.69-.26-.85-.29-.15-.65-.06-.83.22l-1.88 3.24a11.46 11.46 0 0 0-8.94 0L5.65 5.67c-.19-.29-.55-.38-.84-.22-.3.16-.42.54-.26.85l1.84 3.18C3.52 11.09 1.69 14.08 1.5 17.5h21c-.19-3.42-2.02-6.41-4.9-8.02zM7 15.25a1.25 1.25 0 1 1 0-2.5 1.25 1.25 0 0 1 0 2.5zm10 0a1.25 1.25 0 1 1 0-2.5 1.25 1.25 0 0 1 0 2.5z" />
                   </svg>
-                  <span>Android</span>
-                </a>
+                  <span>Android (PWA)</span>
+                </button>
               </li>
               <li>
-                <a
-                  href="#apps-ios"
-                  className="inline-flex items-center gap-2.5 text-gray-200 hover:text-white hover:underline transition"
+                <button
+                  type="button"
+                  onClick={(e) => openTopic(e, 'ios')}
+                  className="inline-flex items-center gap-2.5 text-gray-200 hover:text-white hover:underline transition text-left"
                 >
                   <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                     <path d="M16.365 1.43c0 1.14-.493 2.27-1.177 3.08-.744.9-1.99 1.57-2.987 1.57-.12 0-.23-.02-.3-.03-.01-.06-.04-.22-.04-.39 0-1.15.572-2.27 1.206-2.98.804-.94 2.142-1.64 3.248-1.68.03.13.05.28.05.43zm4.565 15.71c-.03.07-.463 1.58-1.518 3.12-.945 1.34-1.94 2.71-3.43 2.71-1.517 0-1.9-.88-3.63-.88-1.698 0-2.302.91-3.67.91-1.377 0-2.332-1.26-3.428-2.8-1.287-1.82-2.323-4.63-2.323-7.28 0-4.28 2.797-6.55 5.552-6.55 1.448 0 2.675.95 3.6.95.865 0 2.222-1.01 3.902-1.01.613 0 2.886.06 4.374 2.19-.13.09-2.383 1.37-2.383 4.19 0 3.26 2.854 4.42 2.955 4.45z" />
                   </svg>
-                  <span>iOS</span>
-                </a>
+                  <span>iOS (PWA)</span>
+                </button>
               </li>
             </ul>
           </div>
@@ -123,36 +132,24 @@ export function Footer({ onNavigateHome }) {
               COMPANY
             </h3>
             <ul className="space-y-2 text-[12px]">
-              <li>
-                <a href="#careers" className="text-gray-200 hover:text-white hover:underline transition">
-                  Careers
-                </a>
-              </li>
-              <li>
-                <a href="#advertise" className="text-gray-200 hover:text-white hover:underline transition">
-                  Advertise
-                </a>
-              </li>
-              <li>
-                <a href="#krikbuzz-tv-ads" className="text-gray-200 hover:text-white hover:underline transition">
-                  Krikbuzz TV Ads
-                </a>
-              </li>
-              <li>
-                <a href="#about-us" className="text-gray-200 hover:text-white hover:underline transition">
-                  About Us
-                </a>
-              </li>
-              <li>
-                <a href="#privacy-notice" className="text-gray-200 hover:text-white hover:underline transition">
-                  Privacy Notice
-                </a>
-              </li>
-              <li>
-                <a href="#terms-of-service" className="text-gray-200 hover:text-white hover:underline transition">
-                  Terms of Service
-                </a>
-              </li>
+              {[
+                { key: 'careers', label: 'Careers' },
+                { key: 'advertise', label: 'Advertise' },
+                { key: 'tv-ads', label: 'Krikbuzz TV Ads' },
+                { key: 'about', label: 'About Us' },
+                { key: 'privacy', label: 'Privacy Notice' },
+                { key: 'terms', label: 'Terms of Service' },
+              ].map((item) => (
+                <li key={item.key}>
+                  <button
+                    type="button"
+                    onClick={(e) => openTopic(e, item.key)}
+                    className="text-gray-200 hover:text-white hover:underline transition text-left"
+                  >
+                    {item.label}
+                  </button>
+                </li>
+              ))}
             </ul>
           </div>
         </div>

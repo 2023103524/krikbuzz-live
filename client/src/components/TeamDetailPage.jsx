@@ -483,9 +483,9 @@ export function TeamDetailPage({
                 key={vid.videoId}
                 type="button"
                 onClick={() => onSelectVideo && onSelectVideo(vid)}
-                className="text-left rounded-lg border border-gray-200 overflow-hidden hover:border-[#009270] transition"
+                className="text-left group rounded-lg border border-gray-200 overflow-hidden hover:border-[#009270] transition"
               >
-                <div className="relative h-32 bg-gray-900">
+                <div className="relative h-32 bg-gray-900 overflow-hidden">
                   {vid.thumbnailUrl && (
                     <img
                       src={vid.thumbnailUrl}
@@ -493,7 +493,15 @@ export function TeamDetailPage({
                       className="w-full h-full object-cover"
                     />
                   )}
-                  <span className="absolute bottom-1.5 right-1.5 rounded bg-black/75 px-1.5 py-0.5 text-[10px] font-bold text-white">
+                  <span className="absolute inset-0 bg-black/20 group-hover:bg-black/30 transition" />
+                  <div className="absolute inset-0 flex items-center justify-center z-10 pointer-events-none">
+                    <span className="inline-flex h-10 w-10 items-center justify-center rounded-full bg-black/65 text-white group-hover:bg-[#009270] group-hover:scale-110 transition-all shadow-md">
+                      <svg className="w-4 h-4 ml-0.5" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                        <path d="M8 5v14l11-7z" />
+                      </svg>
+                    </span>
+                  </div>
+                  <span className="absolute bottom-1.5 right-1.5 z-10 rounded bg-black/75 px-1.5 py-0.5 text-[10px] font-bold text-white">
                     {vid.duration}
                   </span>
                 </div>

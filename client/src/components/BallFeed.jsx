@@ -55,13 +55,22 @@ export function BallFeed({ balls, isLoading, lastUpdated }) {
 
   return (
     <div className="space-y-2.5">
-      {balls.map((ball) => (
-        <BallFeedItem
-          key={ball.isDivider ? `divider-${ball.seq}` : ball.seq}
-          ball={ball}
-          isHighlighted={!ball.isDivider && ball.seq === highlightedSeq}
-        />
-      ))}
+      {balls.map((ball, idx) => {
+        const prev = idx > 0 ? balls[idx - 1] : null;
+        const showOverDivider =
+          !ball.isDivider &&
+          prev &&
+          !prev.isDivider &&
+          prev.over !== ball.over;
+        return (
+          <BallFeedItem
+            key={ball.isDivider ? `divider-${ball.seq}` : ball.seq}
+            ball={ball}
+            isHighlighted={!ball.isDivider && ball.seq === highlightedSeq}
+            showOverDivider={Boolean(showOverDivider)}
+          />
+        );
+      })}
     </div>
   );
 }

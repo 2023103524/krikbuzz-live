@@ -29,6 +29,14 @@ const FULL_TEAM_NAMES = {
   PAK: 'Pakistan',
   BAN: 'Bangladesh',
   WI: 'West Indies',
+  AFG: 'Afghanistan',
+  IRE: 'Ireland',
+  ZIM: 'Zimbabwe',
+  THA: 'Thailand',
+  UZB: 'Uzbekistan',
+  BHR: 'Bahrain',
+  MDV: 'Maldives',
+  BHU: 'Bhutan',
   MI: 'Mumbai Indians',
   CSK: 'Chennai Super Kings',
   RCB: 'Royal Challengers Bengaluru',
@@ -40,6 +48,11 @@ const FULL_TEAM_NAMES = {
   AUSW: 'Australia Women',
   ENGW: 'England Women',
   NZW: 'New Zealand Women',
+  SLW: 'Sri Lanka Women',
+  PAKW: 'Pakistan Women',
+  BANW: 'Bangladesh Women',
+  WIW: 'West Indies Women',
+  IREW: 'Ireland Women',
 };
 
 function deriveHighlightTag(ball) {
@@ -97,16 +110,20 @@ function synthesizeInningsBalls(match, inningsNum) {
       ? innScorecard.batting.map((b) => b.name)
       : ['Opener 1', 'Opener 2'];
 
+  const dismissedBatters = (innScorecard?.batting || []).filter(
+    (b) => b.dismissal && String(b.dismissal).toLowerCase() !== 'not out'
+  );
+  const maxWickets = dismissedBatters.length > 0 ? dismissedBatters.length : innScore?.wickets ?? 5;
+
   const balls = [];
   let seq = inningsNum * 1000;
   let batterIdx = 0;
   let wicketsTaken = 0;
-  const maxWickets = innScore?.wickets ?? 5;
 
   const pattern = ['0', '1', '4', '0', '1', '2', '0', '6', '1', '0', '4', '1', 'WD', '0', '1', 'W'];
 
   for (let ov = 0; ov < totalOvers; ov += 1) {
-    const bowler = bowlers[ov % bowlers.length];
+    let bowler = bowlers[ov % bowlers.length];
     let legalCount = 0;
     let guard = 0;
 
@@ -118,38 +135,61 @@ function synthesizeInningsBalls(match, inningsNum) {
       if (outcome === 'W' && wicketsTaken >= maxWickets) {
         outcome = '1';
       }
+      // Guarantee all scorecard wickets land before innings synthesis finishes
+      if (
+        ov >= totalOvers - 2 &&
+        legalCount === 5 &&
+        wicketsTaken < maxWickets &&
+        outcome !== 'WD'
+      ) {
+        outcome = 'W';
+      }
+
       const isWide = outcome === 'WD';
       const isWicket = outcome === 'W';
       if (!isWide) legalCount += 1;
-      if (isWicket) wicketsTaken += 1;
 
       const runs =
         outcome === '4' ? 4 : outcome === '6' ? 6 : outcome === '2' ? 2 : outcome === '1' || isWide ? 1 : 0;
-      const batter = batters[batterIdx % batters.length];
-      if (isWicket) batterIdx += 1;
+      let batter = batters[batterIdx % batters.length];
+      let ballBowler = bowler;
+      let commentaryText = '';
 
-      const commentaryText =
-        outcome === '6'
-          ? `${bowler} to ${batter}, SIX, launched cleanly into the stands!`
-          : outcome === '4'
-          ? `${bowler} to ${batter}, FOUR, crisp drive through the covers!`
-          : outcome === 'W'
-          ? `${bowler} to ${batter}, OUT, breakthrough for the bowling side!`
-          : isWide
-          ? `${bowler} to ${batter}, wide down leg side, 1 extra.`
-          : `${bowler} to ${batter}, ${runs === 0 ? 'no run' : `${runs} run${runs > 1 ? 's' : ''}`}.`;
+      if (isWicket) {
+        const dBatter = dismissedBatters[wicketsTaken];
+        wicketsTaken += 1;
+        batterIdx += 1;
+        if (dBatter) {
+          batter = dBatter.name;
+          const bMatch = String(dBatter.dismissal || '').match(/\bb\s+(.+)$/i);
+          if (bMatch?.[1]) {
+            ballBowler = bMatch[1].trim();
+          }
+          commentaryText = `${ballBowler} to ${batter}, OUT!! Clean execution from the bowler and the pressure tells! ${batter} ${dBatter.dismissal} ${dBatter.runs}(${dBatter.balls}) [4s-${dBatter.fours ?? 0} 6s-${dBatter.sixes ?? 0}]`;
+        } else {
+          commentaryText = `${ballBowler} to ${batter}, OUT, breakthrough for the bowling side!`;
+        }
+      } else if (outcome === '6') {
+        commentaryText = `${ballBowler} to ${batter}, SIX, launched cleanly into the stands! ${batter} picks the length early and sends it sailing over the ropes.`;
+      } else if (outcome === '4') {
+        commentaryText = `${ballBowler} to ${batter}, FOUR, crisp drive through the covers! Timed sweetly off the middle of the bat to the boundary.`;
+      } else if (isWide) {
+        commentaryText = `${ballBowler} to ${batter}, wide down leg side, 1 extra.`;
+      } else {
+        commentaryText = `${ballBowler} to ${batter}, ${runs === 0 ? 'no run' : `${runs} run${runs > 1 ? 's' : ''}`}.`;
+      }
 
       balls.push({
         seq,
         innings: inningsNum,
         over: ov,
-        ballInOver: isWide ? legalCount : legalCount,
+        ballInOver: legalCount,
         outcome,
         runs,
         extras: isWide ? 1 : 0,
         isWicket,
         batter,
-        bowler,
+        bowler: ballBowler,
         commentary: commentaryText,
         highlightTag:
           outcome === '4'

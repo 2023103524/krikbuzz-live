@@ -63,6 +63,10 @@ const ballSchema = new mongoose.Schema(
       type: String,
       default: '',
     },
+    aiNote: {
+      type: String,
+      default: '',
+    },
     highlightTag: {
       type: String,
       enum: [

@@ -87,7 +87,7 @@ export function AuthProvider({ children }) {
 
   const register = useCallback(
     async (name, email, password) => {
-      const res = await fetch(`${API_URL}/api/auth/register`, {
+      const res = await fetch(`${API_URL}/api/auth/signup`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ name, email, password }),
