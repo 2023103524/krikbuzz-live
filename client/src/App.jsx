@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { API_URL, MATCH_ID } from './config.js';
+import { API_URL, MATCH_ID, matchHasPointsTable } from './config.js';
 import { useMatchSocket } from './hooks/useMatchSocket.js';
 import { useMatchReminders } from './hooks/useMatchReminders.js';
 import { useNavHistory } from './hooks/useNavHistory.js';
@@ -382,18 +382,16 @@ export default function App() {
           onSelectMatch={(m) => handleSelectMatch(m, 'live')}
           onFooterPrimary={(m) => {
             if (m.status === 'completed') {
-              const sName = String(m.series || m.title || '').toLowerCase();
-              const isTournament =
-                m.category === 'League' ||
-                m.category === 'Domestic' ||
-                sName.includes('tri') ||
-                sName.includes('trophy') === false && sName.includes('league');
               handleSelectSeries(
                 m.series || m.title,
-                isTournament || sName.includes('tri') ? 'points_table' : 'stats'
+                matchHasPointsTable(m) ? 'points_table' : 'matches'
               );
             } else if (m.status === 'upcoming') {
-              handleNavigateSection('schedule');
+              if (m.series) {
+                handleSelectSeries(m.series, 'matches');
+              } else {
+                handleNavigateSection('schedule');
+              }
             } else {
               handleSelectMatch(m, 'live');
             }

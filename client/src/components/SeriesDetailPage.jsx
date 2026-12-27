@@ -110,6 +110,12 @@ export function SeriesDetailPage({
     };
   }, [seriesId]);
 
+  useEffect(() => {
+    if (series && !series.hasPointsTable && activeTab === 'points_table' && onTabChange) {
+      onTabChange('matches');
+    }
+  }, [series, activeTab, onTabChange]);
+
   const mergedMatches = useMemo(() => {
     if (!series?.matches) return [];
     return series.matches.map((m) =>

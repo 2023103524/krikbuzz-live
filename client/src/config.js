@@ -5,6 +5,27 @@ export const WS_URL = (
 export const MATCH_ID = 'demo';
 export const NEWS_FALLBACK_IMAGE = '/images/news/fallback-cricket.jpg';
 
+export function matchHasPointsTable(match) {
+  if (!match) return false;
+  if (typeof match.hasPointsTable === 'boolean') return match.hasPointsTable;
+  if (match.seriesType) return match.seriesType !== 'bilateral';
+  if (match.category === 'League' || match.category === 'Domestic') return true;
+  const sName = String(match.series || match.title || '').toLowerCase();
+  return (
+    sName.includes('tri') ||
+    sName.includes('world cup') ||
+    sName.includes('champions trophy') ||
+    sName.includes('asia cup') ||
+    sName.includes('ranji') ||
+    sName.includes('ipl') ||
+    sName.includes('wpl') ||
+    sName.includes('bbl') ||
+    sName.includes('psl') ||
+    sName.includes('big bash') ||
+    sName.includes('league')
+  );
+}
+
 export function handleNewsImageError(event) {
   const img = event?.currentTarget;
   if (!img || img.dataset.fallbackApplied === '1') return;

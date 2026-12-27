@@ -212,7 +212,7 @@ export function Navbar({
                 <img
                   src="/krikbuzz-logo.png"
                   alt="Krikbuzz Live"
-                  className="h-5 sm:h-7 w-auto object-contain"
+                  className="h-[22px] sm:h-7 w-auto object-contain"
                 />
               </a>
             </div>

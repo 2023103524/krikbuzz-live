@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 804 280" role="img" aria-label="krikbuzz">
+  <defs>
+    <clipPath id="kb-ball-clip">
+      <circle cx="374" cy="140" r="128" />
+    </clipPath>
+  </defs>
+
+  <g fill="#FFFFFF" font-family="Arial, Helvetica, sans-serif" font-weight="900" font-style="italic" font-size="186" letter-spacing="-4">
+    <text x="16" y="205">kri</text>
+  </g>
+
+  <circle cx="374" cy="140" r="128" fill="#FFFFFF" />
+
+  <g clip-path="url(#kb-ball-clip)" fill="none" stroke="#009270" stroke-width="6" stroke-linecap="round">
+    <path d="M 262 156 A 122 122 0 0 1 364 20" stroke-dasharray="10 9" />
+    <path d="M 274 162 A 110 110 0 0 1 372 30" stroke-dasharray="10 9" />
+  </g>
+
+  <g fill="#009270" font-family="Arial, Helvetica, sans-serif" font-weight="900" font-style="italic" font-size="172" letter-spacing="-6">
+    <text x="278" y="198">kb</text>
+  </g>
+
+  <g fill="#FFFFFF" font-family="Arial, Helvetica, sans-serif" font-weight="900" font-style="italic" font-size="186" letter-spacing="-4">
+    <text x="488" y="205">uzz</text>
+  </g>
+</svg>

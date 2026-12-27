@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { getFormatBadgeClass } from '../config.js';
+import { getFormatBadgeClass, matchHasPointsTable } from '../config.js';
 import { TeamFlag, getFullTeamName } from './common/TeamFlag.jsx';
 
 function getCardFooterLabel(match) {
   if (match.status === 'live') return 'LIVE CENTRE';
   if (match.status === 'upcoming') return 'SCHEDULE';
-  return 'POINTS TABLE';
+  return matchHasPointsTable(match) ? 'POINTS TABLE' : 'SCHEDULE';
 }
 
 function getTeamLineScore(match, teamCode) {

@@ -1,5 +1,15 @@
-const CACHE_NAME = 'krikbuzz-live-v1';
-const APP_SHELL = ['/', '/index.html', '/manifest.json', '/krikbuzz-logo.png', '/krikbuzz-favicon.png'];
+const CACHE_NAME = 'krikbuzz-live-v2';
+const APP_SHELL = [
+  '/',
+  '/index.html',
+  '/manifest.json',
+  '/krikbuzz-logo.png',
+  '/krikbuzz-favicon.png',
+  '/favicon.ico',
+  '/apple-touch-icon.png',
+  '/android-chrome-192x192.png',
+  '/android-chrome-512x512.png',
+];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(

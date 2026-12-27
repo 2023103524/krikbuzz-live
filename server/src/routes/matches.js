@@ -9,6 +9,7 @@ import { requireAdmin, requireAuth } from '../middleware/auth.js';
 import { processAndBroadcastChat } from '../services/chatHelper.js';
 import { handleAskMatch } from '../services/askHelper.js';
 import { getTopLeaderboard } from './leaderboard.js';
+import { annotateMatchesWithSeriesMeta } from '../utils/seriesClassifier.js';
 import {
   buildAvatarLookup,
   buildLiveScorecard,
@@ -50,8 +51,17 @@ router.get('/', async (req, res) => {
       sort = { startTime: -1 };
     }
 
-    const matches = await Match.find(filter).select('-__v').sort(sort).lean();
-    return res.status(200).json(matches);
+    const [matches, allSeriesContext] = await Promise.all([
+      Match.find(filter).select('-__v').sort(sort).lean(),
+      Object.keys(filter).length > 0
+        ? Match.find({}).select('series title category teams matchId format').lean()
+        : Promise.resolve(null),
+    ]);
+    const annotated = annotateMatchesWithSeriesMeta(
+      matches,
+      allSeriesContext || matches
+    );
+    return res.status(200).json(annotated);
   } catch (_err) {
     return res.status(500).json({ error: 'Failed to fetch matches' });
   }

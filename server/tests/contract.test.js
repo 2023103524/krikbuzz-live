@@ -673,6 +673,25 @@ test('Series points table is restricted to leagues, domestic tournaments, and mu
   assert.equal(leagueDetail.series.hasPointsTable, true);
   assert.equal(leagueDetail.series.seriesType, 'league');
   assert.ok(Array.isArray(leagueDetail.series.pointsTable) && leagueDetail.series.pointsTable.length > 0);
+
+  const matchesListRes = await fetch(`${baseUrl}/api/matches`);
+  assert.equal(matchesListRes.status, 200);
+  const matchesList = await matchesListRes.json();
+  for (const id of [
+    'completed-women-1',
+    'upcoming-men-ind-sl-2nd-t20i',
+    'recent-men-tha-uzb-2nd-t20i',
+  ]) {
+    const m = matchesList.find((x) => x.matchId === id);
+    assert.ok(m, `Expected ${id} in /api/matches`);
+    assert.equal(m.hasPointsTable, false, `Expected bilateral hasPointsTable=false on ${id}`);
+    assert.equal(m.seriesType, 'bilateral');
+  }
+  for (const id of ['completed-t20-1', 'completed-domestic-1', 'recent-men-bhu-bhr-1st-t20i']) {
+    const m = matchesList.find((x) => x.matchId === id);
+    assert.ok(m, `Expected ${id} in /api/matches`);
+    assert.equal(m.hasPointsTable, true, `Expected tournament hasPointsTable=true on ${id}`);
+  }
 });
 
 test('All seeded match startTime minutes are strictly in :00, :05, :10, :15, :30, :35, :50, :55', async () => {
