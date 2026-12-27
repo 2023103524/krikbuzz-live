@@ -11,6 +11,11 @@ const ballSchema = new mongoose.Schema(
       type: Number,
       required: true,
     },
+    runId: {
+      type: String,
+      default: '',
+      trim: true,
+    },
     innings: {
       type: Number,
       required: true,
@@ -58,6 +63,27 @@ const ballSchema = new mongoose.Schema(
       type: String,
       required: true,
       trim: true,
+    },
+    batterRuns: {
+      type: Number,
+      default: null,
+    },
+    batterBalls: {
+      type: Number,
+      default: null,
+    },
+    bowlerFigures: {
+      type: String,
+      default: '',
+      trim: true,
+    },
+    totalRuns: {
+      type: Number,
+      default: null,
+    },
+    totalWickets: {
+      type: Number,
+      default: null,
     },
     commentary: {
       type: String,

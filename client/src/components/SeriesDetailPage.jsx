@@ -7,6 +7,7 @@ import {
   handleNewsImageError,
 } from '../config.js';
 import { TeamFlag, getFullTeamName } from './common/TeamFlag.jsx';
+import { ChevronRightIcon } from './common/ChevronRightIcon.jsx';
 import { LatestNewsSidebar } from './match/LatestNewsSidebar.jsx';
 
 const SERIES_TABS = [
@@ -209,9 +210,10 @@ export function SeriesDetailPage({
                 <button
                   type="button"
                   onClick={() => onTabChange && onTabChange('matches')}
-                  className="text-xs font-bold text-[#009270] hover:underline"
+                  className="inline-flex items-center gap-0.5 leading-none text-xs font-bold text-[#009270] hover:underline"
                 >
-                  All Matches &gt;
+                  <span>All Matches</span>
+                  <ChevronRightIcon className="w-3.5 h-3.5 shrink-0" />
                 </button>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

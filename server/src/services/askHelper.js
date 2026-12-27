@@ -27,12 +27,14 @@ export async function handleAskMatch({ matchId, rawQuestion }) {
 
   const recentBalls = allBalls.slice(-40);
 
-  const { answer, source, contextBallCount } = await answerMatchQuestion({
+  const { answer, source, groundedDeliveries, contextBallCount } = await answerMatchQuestion({
     match,
     recentBalls,
     allBalls,
     question,
   });
+
+  const count = groundedDeliveries ?? contextBallCount ?? allBalls.length;
 
   return {
     status: 200,
@@ -41,7 +43,8 @@ export async function handleAskMatch({ matchId, rawQuestion }) {
       question,
       answer,
       source,
-      contextBallCount,
+      groundedDeliveries: count,
+      contextBallCount: count,
       lastSeq: match.lastSeq,
     },
   };

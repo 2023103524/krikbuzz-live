@@ -4,7 +4,7 @@ import { Ball } from '../models/Ball.js';
 import { OverPrediction } from '../models/OverPrediction.js';
 import { User } from '../models/User.js';
 import { VALID_FORMATS } from '../services/formatRules.js';
-import { simulateNextBall, switchDemoFormat } from '../services/ballSimulator.js';
+import { resetDemoMatch, simulateNextBall, switchDemoFormat } from '../services/ballSimulator.js';
 import { requireAdmin, requireAuth } from '../middleware/auth.js';
 import { processAndBroadcastChat } from '../services/chatHelper.js';
 import { handleAskMatch } from '../services/askHelper.js';
@@ -96,10 +96,12 @@ router.get('/:matchId', async (req, res) => {
 router.get('/:matchId/balls', async (req, res) => {
   try {
     const { matchId } = req.params;
-    const match = await Match.findOne({ matchId }).select('lastSeq').lean();
+    const match = await Match.findOne({ matchId }).select('lastSeq runId').lean();
     if (!match) {
       return res.status(404).json({ error: 'Match not found' });
     }
+
+    const runFilter = match.runId ? { runId: match.runId } : {};
 
     const rawSince = req.query.since !== undefined ? req.query.since : req.query.afterSeq;
     if (rawSince !== undefined) {
@@ -108,13 +110,14 @@ router.get('/:matchId/balls', async (req, res) => {
         return res.status(400).json({ error: 'since must be a non-negative number' });
       }
 
-      const balls = await Ball.find({ matchId, seq: { $gt: since } })
+      const balls = await Ball.find({ matchId, ...runFilter, seq: { $gt: since } })
         .select('-__v')
         .sort({ seq: 1 })
         .lean();
 
       return res.status(200).json({
         matchId,
+        runId: match.runId || '',
         balls,
         lastSeq: match.lastSeq,
       });
@@ -124,7 +127,7 @@ router.get('/:matchId/balls', async (req, res) => {
     const limit =
       Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(Math.floor(rawLimit), 100) : 30;
 
-    const balls = await Ball.find({ matchId })
+    const balls = await Ball.find({ matchId, ...runFilter })
       .select('-__v')
       .sort({ seq: -1 })
       .limit(limit)
@@ -132,6 +135,7 @@ router.get('/:matchId/balls', async (req, res) => {
 
     return res.status(200).json({
       matchId,
+      runId: match.runId || '',
       balls,
       lastSeq: match.lastSeq,
     });
@@ -394,6 +398,21 @@ router.post('/:matchId/ask', async (req, res) => {
     return res.status(result.status).json(result.body);
   } catch (_err) {
     return res.status(500).json({ error: 'Failed to answer match question' });
+  }
+});
+
+router.post('/:matchId/reset', requireAuth, requireAdmin, async (req, res) => {
+  try {
+    if (req.params.matchId !== 'demo') {
+      return res.status(400).json({ error: 'Only the demo match supports live simulator reset' });
+    }
+    const match = await resetDemoMatch({ emitReset: true });
+    if (!match) {
+      return res.status(404).json({ error: 'Demo match not found' });
+    }
+    return res.status(200).json(match);
+  } catch (_err) {
+    return res.status(500).json({ error: 'Failed to reset demo match' });
   }
 });
 

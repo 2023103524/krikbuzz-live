@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { API_URL, formatRelativeTime } from '../../config.js';
+import { ChevronRightIcon } from '../common/ChevronRightIcon.jsx';
 
 export function LatestNewsSidebar({ onSelectArticle, onViewAll }) {
   const [articles, setArticles] = useState([]);
@@ -29,9 +30,10 @@ export function LatestNewsSidebar({ onSelectArticle, onViewAll }) {
           <button
             type="button"
             onClick={onViewAll}
-            className="text-[11px] font-bold text-gray-500 hover:text-[#009270]"
+            className="inline-flex items-center gap-0.5 leading-none text-[11px] font-bold text-gray-500 hover:text-[#009270] transition"
           >
-            MORE &gt;
+            <span>MORE</span>
+            <ChevronRightIcon className="w-3.5 h-3.5 shrink-0" />
           </button>
         )}
       </div>

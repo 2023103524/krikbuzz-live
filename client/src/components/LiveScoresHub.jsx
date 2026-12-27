@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { TeamFlag, getFullTeamName } from './common/TeamFlag.jsx';
+import { ChevronRightIcon } from './common/ChevronRightIcon.jsx';
 import { FeaturedVideosSidebar } from './match/FeaturedVideosSidebar.jsx';
 import { SeriesView } from './SeriesView.jsx';
 import { TeamsView } from './TeamsView.jsx';
@@ -244,9 +245,7 @@ export function LiveScoresHub({
                         <h2 className="text-xs font-extrabold uppercase tracking-wide text-gray-800">
                           {group.seriesName}
                         </h2>
-                        <span aria-hidden="true" className="text-sm font-bold text-gray-700">
-                          &gt;
-                        </span>
+                        <ChevronRightIcon className="w-4 h-4 text-gray-700 shrink-0" />
                       </button>
 
                       <div className="divide-y divide-gray-200">

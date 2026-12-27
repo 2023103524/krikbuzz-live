@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { Match } from '../models/Match.js';
 import { Ball } from '../models/Ball.js';
 import { Prediction } from '../models/Prediction.js';
@@ -267,6 +268,7 @@ function getBowlingTeam(match) {
 }
 
 function resetMatchFields(match, rules) {
+  match.runId = randomUUID();
   match.format = rules.format;
   match.oversLimit = rules.oversLimit;
   match.totalInnings = rules.totalInnings;
@@ -373,6 +375,22 @@ function isKeyMoment(ball) {
   );
 }
 
+function formatOrdinalWicket(n) {
+  const words = {
+    1: '1st',
+    2: '2nd',
+    3: '3rd',
+    4: '4th',
+    5: '5th',
+    6: '6th',
+    7: '7th',
+    8: '8th',
+    9: '9th',
+    10: '10th',
+  };
+  return words[n] || `${n}th`;
+}
+
 function buildRichDeliveryCommentary({
   delivery,
   striker,
@@ -382,18 +400,23 @@ function buildRichDeliveryCommentary({
   dismissalMode,
   dismissalText,
   batterStats,
+  bowlerStats,
   match,
 }) {
   const outcome = delivery.outcome;
   if (outcome === 'W') {
+    const scoreStr = `${match.score.runs}/${match.score.wickets}`;
+    const wicketOrd = formatOrdinalWicket(match.score.wickets);
+    const duckNote = batterStats.runs === 0 ? ' for a duck' : ` for ${batterStats.runs}`;
     const statLine = `${striker} ${dismissalText} ${batterStats.runs}(${batterStats.balls}) [4s-${batterStats.fours} 6s-${batterStats.sixes}]`;
+    const bowlerLine = bowlerStats?.figures ? ` (${bowler} ${bowlerStats.figures})` : '';
     if (dismissalMode === 'bowled') {
-      return `out Bowled!! That's a sharp, full delivery from ${bowler}, nipping back off the seam through the gate. ${striker} tries to drive down the ground but leaves a tiny gap between bat and pad, and the off stump goes cartwheeling! Big breakthrough at ${match.score.runs}/${match.score.wickets}. ${statLine}`;
+      return `OUT Bowled! ${bowler} cleans up ${striker}${duckNote} as off stump goes flying! ${match.battingTeam} lose their ${wicketOrd} wicket at ${scoreStr}.${bowlerLine} ${statLine}`;
     }
     if (dismissalMode === 'lbw') {
-      return `out LBW!! ${bowler} targets the stumps with a skiddy good-length ball that tails in late. ${striker} plays across the line, gets rapped squarely on the back pad in front of middle, and the umpire raises the finger immediately! A huge wicket in this phase. ${statLine}`;
+      return `OUT LBW! ${bowler} traps ${striker}${duckNote} right in front of middle stump! ${match.battingTeam} lose their ${wicketOrd} wicket at ${scoreStr}.${bowlerLine} ${statLine}`;
     }
-    return `out Caught by ${fielder}!! ${bowler} bangs it into the deck just outside off, extracting extra bounce as ${striker} looks to force it over the infield. Gets a thick edge high into the night sky, and ${fielder} settles cleanly underneath to complete a safe catch! ${statLine}`;
+    return `OUT Caught by ${fielder}! ${bowler} gets ${striker}${duckNote}, taken safely by ${fielder}. ${match.battingTeam} lose their ${wicketOrd} wicket at ${scoreStr}.${bowlerLine} ${statLine}`;
   }
 
   if (outcome === '6') {
@@ -469,11 +492,38 @@ async function computeStrikerStatsAfterBall(matchId, innings, striker, delivery)
   return { runs, balls, fours, sixes };
 }
 
-async function enrichBallCommentary({ match, ball }) {
+async function computeBowlerFiguresAfterBall(matchId, innings, bowler, delivery) {
+  const prevBalls = await Ball.find({ matchId, innings, bowler })
+    .select('outcome runs isWicket')
+    .lean();
+  let runs = 0;
+  let legalBalls = 0;
+  let wickets = 0;
+  for (const b of prevBalls) {
+    if (b.outcome !== 'WD' && b.outcome !== 'NB') legalBalls += 1;
+    runs += b.runs || 0;
+    if (b.isWicket) wickets += 1;
+  }
+  if (delivery.isLegal) legalBalls += 1;
+  runs += delivery.runs || 0;
+  if (delivery.isWicket) wickets += 1;
+
+  const overs = `${Math.floor(legalBalls / 6)}.${legalBalls % 6}`;
+  return {
+    wickets,
+    runs,
+    overs,
+    figures: `${wickets}/${runs} (${overs} ov)`,
+  };
+}
+
+async function enrichBallCommentary({ match, ball, authoritativeStats = null }) {
   try {
     const [aiNote, aiCommentary] = await Promise.all([
-      generateOneLineAINote({ match, ball }),
-      isKeyMoment(ball) ? generateCommentary({ match, ball }) : Promise.resolve(ball.commentary),
+      generateOneLineAINote({ match, ball, authoritativeStats }),
+      isKeyMoment(ball)
+        ? generateCommentary({ match, ball, authoritativeStats })
+        : Promise.resolve(ball.commentary),
     ]);
 
     const updateFields = {};
@@ -625,6 +675,9 @@ async function runSingleDelivery(matchId = MATCH_ID, { allowAutoReset = true } =
   const nonStriker = battingOrder[cs.nonStrikerIdx] || battingOrder[1] || striker;
 
   const delivery = pickWeightedOutcome(rules.weights);
+  if (!match.runId) {
+    match.runId = randomUUID();
+  }
   const nextSeq =
     matchId === MATCH_ID
       ? Math.max(seq, (match.lastSeq || 0) + 1)
@@ -654,12 +707,10 @@ async function runSingleDelivery(matchId = MATCH_ID, { allowAutoReset = true } =
     cs.dismissedIndices = dismissed;
   }
 
-  const batterStats = await computeStrikerStatsAfterBall(
-    matchId,
-    ballInnings,
-    striker,
-    delivery
-  );
+  const [batterStats, bowlerStats] = await Promise.all([
+    computeStrikerStatsAfterBall(matchId, ballInnings, striker, delivery),
+    computeBowlerFiguresAfterBall(matchId, ballInnings, bowler, delivery),
+  ]);
 
   match.score.runs += delivery.runs;
   if (delivery.isWicket) {
@@ -673,6 +724,15 @@ async function runSingleDelivery(matchId = MATCH_ID, { allowAutoReset = true } =
       match.score.balls = 0;
     }
   }
+
+  // Capture authoritative post-ball innings score before innings rollover resets match.score
+  const inningsScoreAfterBall = {
+    runs: match.score.runs,
+    wickets: match.score.wickets,
+    overs: match.score.overs,
+    balls: match.score.balls,
+  };
+  const battingTeamForBall = match.battingTeam;
 
   // Strict 2-batter crease progression & strike rotation
   if (delivery.isWicket) {
@@ -714,6 +774,12 @@ async function runSingleDelivery(matchId = MATCH_ID, { allowAutoReset = true } =
   const inningsEnded =
     match.innings !== ballInnings || (prevStatus !== 'completed' && match.status === 'completed');
 
+  const matchViewForBall = {
+    title: match.title,
+    battingTeam: battingTeamForBall,
+    score: inningsScoreAfterBall,
+  };
+
   const commentary = buildRichDeliveryCommentary({
     delivery,
     striker,
@@ -723,7 +789,8 @@ async function runSingleDelivery(matchId = MATCH_ID, { allowAutoReset = true } =
     dismissalMode,
     dismissalText,
     batterStats,
-    match,
+    bowlerStats,
+    match: matchViewForBall,
   });
   const highlightTag =
     delivery.outcome === '4'
@@ -736,9 +803,20 @@ async function runSingleDelivery(matchId = MATCH_ID, { allowAutoReset = true } =
       ? 'other'
       : 'none';
 
+  const authoritativeStats = {
+    totalRuns: inningsScoreAfterBall.runs,
+    totalWickets: inningsScoreAfterBall.wickets,
+    batterRuns: batterStats.runs,
+    batterBalls: batterStats.balls,
+    bowlerFigures: bowlerStats.figures,
+    dismissalText,
+    extras: delivery.extras,
+  };
+
   const ball = await createBallSafely(matchId, {
     matchId,
     seq: nextSeq,
+    runId: match.runId,
     innings: ballInnings,
     over,
     ballInOver,
@@ -750,16 +828,26 @@ async function runSingleDelivery(matchId = MATCH_ID, { allowAutoReset = true } =
     nonStriker,
     dismissalText,
     bowler,
+    batterRuns: batterStats.runs,
+    batterBalls: batterStats.balls,
+    bowlerFigures: bowlerStats.figures,
+    totalRuns: inningsScoreAfterBall.runs,
+    totalWickets: inningsScoreAfterBall.wickets,
     commentary,
-    aiNote: buildFallbackBallNoteInline(match, {
-      over,
-      ballInOver,
-      outcome: delivery.outcome,
-      runs: delivery.runs,
-      isWicket: delivery.isWicket,
-      batter: striker,
-      bowler,
-    }),
+    aiNote: buildFallbackBallNoteInline(
+      matchViewForBall,
+      {
+        over,
+        ballInOver,
+        outcome: delivery.outcome,
+        runs: delivery.runs,
+        extras: delivery.extras,
+        isWicket: delivery.isWicket,
+        batter: striker,
+        bowler,
+      },
+      authoritativeStats
+    ),
     highlightTag,
   });
 
@@ -775,7 +863,11 @@ async function runSingleDelivery(matchId = MATCH_ID, { allowAutoReset = true } =
   });
 
   // Asynchronous AI enrichment — never blocks ball broadcast
-  enrichBallCommentary({ match: matchObj, ball: ballObj });
+  enrichBallCommentary({
+    match: matchViewForBall,
+    ball: ballObj,
+    authoritativeStats,
+  });
 
   try {
     await evaluatePredictionsForBall(matchId, ballObj);
@@ -807,17 +899,25 @@ async function runSingleDelivery(matchId = MATCH_ID, { allowAutoReset = true } =
   return { seq: ballObj.seq, ball: ballObj, match: matchObj };
 }
 
-function buildFallbackBallNoteInline(match, ball) {
-  const scoreStr = `${match.score?.runs ?? 0}/${match.score?.wickets ?? 0}`;
-  const overStr = `${ball.over}.${ball.ballInOver}`;
+function buildFallbackBallNoteInline(match, ball, stats = null) {
+  const scoreStr = `${stats?.totalRuns ?? match.score?.runs ?? 0}/${stats?.totalWickets ?? match.score?.wickets ?? 0}`;
+  const isExtra = ball.outcome === 'WD' || ball.outcome === 'NB';
+  const overStr = isExtra ? `${ball.over}.${ball.ballInOver} (${ball.outcome})` : `${ball.over}.${ball.ballInOver}`;
   if (ball.isWicket || ball.outcome === 'W') {
-    return `Breakthrough at ${overStr}: ${ball.bowler} removes ${ball.batter} (${scoreStr}).`;
+    const batNote =
+      typeof stats?.batterRuns === 'number'
+        ? ` (${stats.batterRuns}${stats.batterBalls != null ? ` off ${stats.batterBalls}b` : ''})`
+        : '';
+    return `Wicket #${stats?.totalWickets ?? match.score?.wickets ?? 1} at ${overStr}: ${ball.bowler} removes ${ball.batter}${batNote}; ${match.battingTeam} ${scoreStr}.`;
   }
   if (ball.outcome === '6') {
     return `Six at ${overStr}: ${ball.batter} launches ${ball.bowler} over the ropes (${scoreStr}).`;
   }
   if (ball.outcome === '4') {
     return `Boundary at ${overStr}: ${ball.batter} finds the fence off ${ball.bowler} (${scoreStr}).`;
+  }
+  if (isExtra) {
+    return `Extra (${ball.outcome}) at ${overStr}: ${ball.bowler} concedes +${ball.extras || 1} (${scoreStr}).`;
   }
   return `${overStr}: ${ball.bowler} to ${ball.batter}, ${ball.outcome === '0' ? 'dot ball' : `${ball.runs} run(s)`} (${scoreStr}).`;
 }
@@ -886,7 +986,7 @@ export async function startBallSimulator() {
   if (intervalId) {
     return;
   }
-  await resetDemoMatch({ emitReset: false });
+  await resetDemoMatch({ emitReset: true });
   intervalId = setInterval(tick, INTERVAL_MS);
   console.log(`Ball simulator started for "${MATCH_ID}" every ${INTERVAL_MS}ms (seq=${seq})`);
 }

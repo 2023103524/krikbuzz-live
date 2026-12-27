@@ -4,28 +4,14 @@ import mongoose from 'mongoose';
 import { connectDB } from '../config/db.js';
 import { Match } from '../models/Match.js';
 import { NewsArticle } from '../models/NewsArticle.js';
-
-function oversToBalls(oversStr = '0.0') {
-  const parts = String(oversStr).split('.');
-  const ov = Number(parts[0] || 0);
-  const b = Number(parts[1] || 0);
-  return ov * 6 + b;
-}
-
-function ballsToOvers(balls = 0) {
-  const safe = Math.max(0, Math.round(balls));
-  return `${Math.floor(safe / 6)}.${safe % 6}`;
-}
-
-function computeBoundaries(runs, balls) {
-  if (runs <= 0 || balls <= 0) return { fours: 0, sixes: 0 };
-  const targetBoundaryRuns = Math.floor(runs * 0.45);
-  let sixes = Math.min(Math.floor(targetBoundaryRuns / 14), Math.floor(runs / 6), Math.max(0, Math.floor(balls / 8)));
-  let rem = runs - sixes * 6;
-  let fours = Math.min(Math.floor((targetBoundaryRuns - sixes * 6) / 4), Math.floor(rem / 4), Math.max(0, balls - sixes));
-  if (fours < 0) fours = 0;
-  return { fours, sixes };
-}
+import { makeRealisticMatchTime } from '../utils/matchTime.js';
+import {
+  ballsToOvers,
+  buildConsistentInnings,
+  computeBoundaries,
+  makeInningsScore,
+  oversToBalls,
+} from '../utils/scorecardBuilder.js';
 
 function buildSquad(names, captainIdx = 0, keeperIdx = 1) {
   return names.map((name, idx) => ({
@@ -87,7 +73,7 @@ const SQUADS = {
       'Suryakumar Yadav',
       'Hardik Pandya',
       'Axar Patel',
-      'KL Rahul',
+      'Ishan Kishan',
       'Jasprit Bumrah',
       'Mohammed Siraj',
       'Arshdeep Singh',
@@ -231,6 +217,40 @@ const SQUADS = {
     2,
     6
   ),
+  MUM: buildSquad(
+    [
+      'P. Shaw',
+      'Y. Jaiswal',
+      'A. Rahane',
+      'S. Iyer',
+      'S. Yadav',
+      'S. Dube',
+      'H. Tamore',
+      'S. Thakur',
+      'T. Kotian',
+      'S. Mulani',
+      'T. Deshpande',
+    ],
+    2,
+    6
+  ),
+  DEL: buildSquad(
+    [
+      'P. Arya',
+      'Y. Dhull',
+      'A. Badoni',
+      'R. Pant',
+      'S. Rawat',
+      'L. Yadav',
+      'H. Shokeen',
+      'H. Rana',
+      'N. Saini',
+      'I. Sharma',
+      'S. Sharma',
+    ],
+    2,
+    3
+  ),
   INDW: buildSquad(
     [
       'Smriti Mandhana',
@@ -369,383 +389,8 @@ const SQUADS = {
   ),
 };
 
-/**
- * Generates an internally consistent scorecard innings where:
- *  - sum(batter.runs) + extras.total === totalRuns
- *  - sum(batter.balls) === oversBalls + extras.nb
- *  - sum(bowler.oversBalls) === oversBalls
- *  - sum(bowler.wickets) === wicketsFallen
- *  - sum(bowler.runs) + extras.b + extras.lb === totalRuns
- *  - standoutBatters & standoutBowlers preserve exact values
- */
-function buildConsistentInnings({
-  innings,
-  teamCode,
-  format = 'ODI',
-  totalRuns,
-  wicketsFallen,
-  oversStr,
-  battingSquad,
-  bowlingSquad,
-  standoutBatters = [],
-  standoutBowlers = [],
-  extrasPreset = null,
-}) {
-  const legalBallsTotal = oversToBalls(oversStr);
-  const maxBallsPerBowler = format === 'T20' ? 24 : format === 'ODI' ? 60 : 270;
-
-  // 1. Extras breakdown
-  const defaultExtrasTotal = Math.min(
-    Math.max(4, Math.round(totalRuns * 0.035)),
-    Math.max(2, totalRuns - standoutBatters.reduce((s, b) => s + b.runs, 0) - 2)
-  );
-  const extrasSpec = extrasPreset || {
-    b: Math.min(2, Math.floor(defaultExtrasTotal * 0.15)),
-    lb: Math.min(4, Math.floor(defaultExtrasTotal * 0.25)),
-    nb: legalBallsTotal >= 60 ? 1 : 0,
-    w: Math.max(1, defaultExtrasTotal - Math.min(2, Math.floor(defaultExtrasTotal * 0.15)) - Math.min(4, Math.floor(defaultExtrasTotal * 0.25)) - (legalBallsTotal >= 60 ? 1 : 0)),
-  };
-  const extrasTotal = extrasSpec.b + extrasSpec.lb + extrasSpec.w + extrasSpec.nb;
-  const extrasDetail = `(b ${extrasSpec.b}, lb ${extrasSpec.lb}, w ${extrasSpec.w}, nb ${extrasSpec.nb})`;
-
-  // 2. Build Bowling Lineup
-  const bowlerByName = new Map();
-  for (const sb of standoutBowlers) {
-    const balls = oversToBalls(sb.overs);
-    bowlerByName.set(sb.name, {
-      name: sb.name,
-      balls,
-      runs: sb.runs,
-      wickets: sb.wickets,
-      maidens: format === 'TEST' ? Math.floor(balls / 30) : Math.floor(balls / 60),
-      wides: 0,
-      noBalls: 0,
-      fixed: true,
-    });
-  }
-
-  let usedBalls = Array.from(bowlerByName.values()).reduce((s, b) => s + b.balls, 0);
-  let usedWickets = Array.from(bowlerByName.values()).reduce((s, b) => s + b.wickets, 0);
-  let usedBowlerRuns = Array.from(bowlerByName.values()).reduce((s, b) => s + b.runs, 0);
-
-  let remBalls = Math.max(0, legalBallsTotal - usedBalls);
-  let remWickets = Math.max(0, wicketsFallen - usedWickets);
-  const totalBowlerRunsTarget = Math.max(usedBowlerRuns, totalRuns - extrasSpec.b - extrasSpec.lb);
-  let remRuns = Math.max(0, totalBowlerRunsTarget - usedBowlerRuns);
-
-  // Pick additional bowlers from opponent squad (bowlers first, then all-rounders)
-  const candidateBowlers = [
-    ...bowlingSquad.slice().reverse().filter((p) => p.role === 'Bowler' || p.role === 'All-rounder'),
-    ...bowlingSquad.slice().reverse().filter((p) => p.role === 'Batter'),
-  ].filter((p) => !bowlerByName.has(p.name));
-
-  const extraBowlers = [];
-  for (const cand of candidateBowlers) {
-    if (extraBowlers.length >= 4 && remBalls <= extraBowlers.length * maxBallsPerBowler) break;
-    if (remBalls === 0 && extraBowlers.length >= 3) break;
-    extraBowlers.push({
-      name: cand.name,
-      balls: 0,
-      runs: 0,
-      wickets: 0,
-      maidens: 0,
-      wides: 0,
-      noBalls: 0,
-      fixed: false,
-    });
-    if (extraBowlers.length >= 6) break;
-  }
-
-  if (extraBowlers.length > 0 && remBalls > 0) {
-    // Distribute remaining legal balls cleanly in multiples of 6 first, then remainder
-    let idx = 0;
-    while (remBalls >= 6) {
-      const target = extraBowlers[idx % extraBowlers.length];
-      if (target.balls + 6 <= maxBallsPerBowler) {
-        target.balls += 6;
-        remBalls -= 6;
-      }
-      idx += 1;
-      if (idx > 500) break;
-    }
-    if (remBalls > 0) {
-      const slot = extraBowlers.find((b) => b.balls + remBalls <= maxBallsPerBowler) || extraBowlers[0];
-      slot.balls += remBalls;
-      remBalls = 0;
-    }
-  } else if (remBalls > 0 && bowlerByName.size > 0) {
-    // Fallback if somehow extraBowlers empty
-    const first = Array.from(bowlerByName.values())[0];
-    first.balls += remBalls;
-  }
-
-  const activeExtraBowlers = extraBowlers.filter((b) => b.balls > 0 || remWickets > 0);
-  if (activeExtraBowlers.length > 0) {
-    // Allocate remaining wickets
-    let wIdx = 0;
-    while (remWickets > 0) {
-      activeExtraBowlers[wIdx % activeExtraBowlers.length].wickets += 1;
-      remWickets -= 1;
-      wIdx += 1;
-    }
-
-    // Allocate remaining bowler runs proportional to balls
-    const totalExtraBalls = activeExtraBowlers.reduce((s, b) => s + Math.max(b.balls, 1), 0);
-    let distributedRuns = 0;
-    activeExtraBowlers.forEach((b, i) => {
-      if (i === activeExtraBowlers.length - 1) {
-        b.runs = Math.max(0, remRuns - distributedRuns);
-      } else {
-        const share = Math.round((remRuns * Math.max(b.balls, 1)) / totalExtraBalls);
-        b.runs = Math.min(share, remRuns - distributedRuns);
-        distributedRuns += b.runs;
-      }
-      if (format === 'TEST') {
-        b.maidens = Math.floor(b.balls / 36);
-      }
-    });
-  }
-
-  const allBowlers = [...bowlerByName.values(), ...activeExtraBowlers];
-
-  // Distribute wides & noBalls cleanly so sums match extras.w and extras.nb
-  let remWides = extrasSpec.w;
-  let bWideIdx = 0;
-  while (remWides > 0 && allBowlers.length > 0) {
-    const bw = allBowlers[bWideIdx % allBowlers.length];
-    if (bw.runs >= bw.wides + 1) {
-      bw.wides += 1;
-      remWides -= 1;
-    }
-    bWideIdx += 1;
-    if (bWideIdx > 200) break;
-  }
-  let remNbs = extrasSpec.nb;
-  let bNbIdx = 0;
-  while (remNbs > 0 && allBowlers.length > 0) {
-    const bw = allBowlers[bNbIdx % allBowlers.length];
-    if (bw.runs >= bw.wides + bw.noBalls + 1) {
-      bw.noBalls += 1;
-      remNbs -= 1;
-    }
-    bNbIdx += 1;
-    if (bNbIdx > 200) break;
-  }
-
-  const bowling = allBowlers.map((b) => ({
-    name: b.name,
-    overs: ballsToOvers(b.balls),
-    maidens: b.maidens,
-    runs: b.runs,
-    wickets: b.wickets,
-    noBalls: b.noBalls,
-    wides: b.wides,
-    econ: b.balls > 0 ? Number((b.runs / (b.balls / 6)).toFixed(2)) : 0,
-  }));
-
-  // 3. Build Batting Order & Standout Insertion
-  const batCount = Math.min(11, wicketsFallen >= 10 ? 11 : wicketsFallen + 2);
-  const standoutByName = new Map(standoutBatters.map((sb) => [sb.name, sb]));
-
-  // Ensure all standout batters appear inside the batted subset [0 .. batCount - 1]
-  const orderedSquad = [...battingSquad];
-  for (const sb of standoutBatters) {
-    if (!orderedSquad.some((p) => p.name === sb.name)) {
-      orderedSquad.splice(Math.min(2, orderedSquad.length), 0, {
-        name: sb.name,
-        role: 'Batter',
-        isCaptain: false,
-        isKeeper: false,
-      });
-    }
-  }
-  const battedPool = [];
-  for (const p of orderedSquad) {
-    if (standoutByName.has(p.name) && battedPool.length < batCount) {
-      battedPool.push(p);
-    }
-  }
-  for (const p of orderedSquad) {
-    if (!battedPool.some((x) => x.name === p.name) && battedPool.length < batCount) {
-      battedPool.push(p);
-    }
-  }
-  // Sort battedPool back into their natural squad batting order
-  const squadOrderIdx = new Map(orderedSquad.map((p, idx) => [p.name, idx]));
-  battedPool.sort((a, b) => (squadOrderIdx.get(a.name) ?? 99) - (squadOrderIdx.get(b.name) ?? 99));
-
-  const yetToBat = orderedSquad
-    .filter((p) => !battedPool.some((b) => b.name === p.name))
-    .slice(0, 11 - battedPool.length)
-    .map((p) => p.name);
-
-  // Pick exactly `wicketsFallen` dismissed indices (and 1 or 2 notOut indices)
-  const notOutCount = battedPool.length - wicketsFallen;
-  const notOutIndices = new Set();
-  battedPool.forEach((p, idx) => {
-    const sb = standoutByName.get(p.name);
-    if (sb?.notOut && notOutIndices.size < notOutCount) {
-      notOutIndices.add(idx);
-    }
-  });
-  for (let i = battedPool.length - 1; i >= 0 && notOutIndices.size < notOutCount; i -= 1) {
-    notOutIndices.add(i);
-  }
-
-  // Build exact wicket dismissal strings from bowlers' wickets
-  const wicketBowlerPool = [];
-  for (const bw of bowling) {
-    for (let k = 0; k < bw.wickets; k += 1) {
-      wicketBowlerPool.push(bw.name);
-    }
-  }
-  const keeper = bowlingSquad.find((p) => p.isKeeper)?.name || bowlingSquad[1]?.name || 'Keeper';
-  const fielders = bowlingSquad.map((p) => p.name);
-
-  const dismissedPlayers = battedPool
-    .map((p, idx) => ({ p, idx }))
-    .filter(({ idx }) => !notOutIndices.has(idx));
-
-  const dismissalByIdx = new Map();
-  dismissedPlayers.forEach(({ p, idx }, wNum) => {
-    const bowlerName = wicketBowlerPool[wNum] || bowling[0]?.name || 'Bowler';
-    const fielder = fielders[(wNum * 3 + 1) % fielders.length];
-    const mode = wNum % 4;
-    let dismissalStr = `b ${bowlerName}`;
-    if (mode === 0 && fielder !== bowlerName) {
-      dismissalStr = `c ${fielder} b ${bowlerName}`;
-    } else if (mode === 1) {
-      dismissalStr = `lbw b ${bowlerName}`;
-    } else if (mode === 2 && keeper !== bowlerName) {
-      dismissalStr = `c ${keeper} b ${bowlerName}`;
-    }
-    dismissalByIdx.set(idx, dismissalStr);
-  });
-
-  // 4. Reconcile Batter Runs & Balls Faced
-  const targetBatRuns = Math.max(0, totalRuns - extrasTotal);
-  const targetBatBalls = legalBallsTotal + extrasSpec.nb;
-
-  const fixedRunsSum = battedPool.reduce(
-    (s, p) => s + (standoutByName.get(p.name)?.runs ?? 0),
-    0
-  );
-  const fixedBallsSum = battedPool.reduce(
-    (s, p) => s + (standoutByName.get(p.name)?.balls ?? 0),
-    0
-  );
-
-  let remBatRuns = Math.max(0, targetBatRuns - fixedRunsSum);
-  let remBatBalls = Math.max(0, targetBatBalls - fixedBallsSum);
-
-  const nonFixedBatters = battedPool
-    .map((p, idx) => ({ p, idx }))
-    .filter(({ p }) => !standoutByName.has(p.name));
-
-  const allocatedRuns = new Map();
-  const allocatedBalls = new Map();
-
-  if (nonFixedBatters.length > 0) {
-    const weights = nonFixedBatters.map(({ idx }) => Math.max(1, battedPool.length - idx + 2));
-    const totalW = weights.reduce((a, b) => a + b, 0);
-    let rUsed = 0;
-    let bUsed = 0;
-
-    nonFixedBatters.forEach(({ p }, i) => {
-      if (i === nonFixedBatters.length - 1) {
-        allocatedRuns.set(p.name, Math.max(0, remBatRuns - rUsed));
-        allocatedBalls.set(p.name, Math.max(1, remBatBalls - bUsed));
-      } else {
-        const rShare = Math.min(
-          remBatRuns - rUsed,
-          Math.floor((remBatRuns * weights[i]) / totalW)
-        );
-        const minReserveBalls = nonFixedBatters.length - 1 - i;
-        const bShare = Math.max(
-          1,
-          Math.min(
-            remBatBalls - bUsed - minReserveBalls,
-            Math.floor((remBatBalls * weights[i]) / totalW)
-          )
-        );
-        allocatedRuns.set(p.name, rShare);
-        allocatedBalls.set(p.name, bShare);
-        rUsed += rShare;
-        bUsed += bShare;
-      }
-    });
-  }
-
-  const batting = battedPool.map((p, idx) => {
-    const sb = standoutByName.get(p.name);
-    const runs = sb ? sb.runs : allocatedRuns.get(p.name) ?? 0;
-    const balls = sb ? sb.balls : allocatedBalls.get(p.name) ?? 1;
-    const { fours, sixes } = computeBoundaries(runs, balls);
-    return {
-      name: p.name,
-      dismissal: notOutIndices.has(idx) ? 'not out' : dismissalByIdx.get(idx),
-      runs,
-      balls,
-      fours,
-      sixes,
-      sr: balls > 0 ? Number(((runs / balls) * 100).toFixed(2)) : 0,
-      isCaptain: p.isCaptain,
-      isKeeper: p.isKeeper,
-    };
-  });
-
-  // 5. Fall of Wickets (smooth monotonic progression)
-  const fallOfWickets = dismissedPlayers.map(({ p }, idx) => {
-    const wNum = idx + 1;
-    const frac = wNum / Math.max(1, wicketsFallen + 0.35);
-    const score = Math.min(
-      totalRuns,
-      Math.max(wNum, Math.round(totalRuns * frac))
-    );
-    const ballPos = Math.min(
-      legalBallsTotal,
-      Math.max(wNum, Math.round(legalBallsTotal * frac))
-    );
-    return {
-      wicket: wNum,
-      score,
-      over: ballsToOvers(ballPos),
-      batter: p.name,
-    };
-  });
-
-  return {
-    innings,
-    team: teamCode,
-    shortName: teamCode,
-    total: totalRuns,
-    wickets: wicketsFallen,
-    overs: oversStr,
-    batting,
-    bowling,
-    extras: {
-      total: extrasTotal,
-      detail: extrasDetail,
-    },
-    fallOfWickets,
-    yetToBat,
-  };
-}
-
-function makeInningsScore(inn) {
-  const parts = String(inn.overs).split('.');
-  return {
-    innings: inn.innings,
-    team: inn.shortName,
-    runs: inn.total,
-    wickets: inn.wickets,
-    overs: Number(parts[0] || 0),
-    balls: Number(parts[1] || 0),
-    declared: Boolean(inn.declared),
-  };
-}
-
-function buildRecentAndCompanionMatches() {
+export function buildRecentAndCompanionMatches() {
+  const baseNow = Date.now();
   const matches = [];
 
   // 1. Thailand vs Uzbekistan — 2nd T20I (23 Dec 2026)
@@ -794,7 +439,7 @@ function buildRecentAndCompanionMatches() {
       preview:
         'Thailand posted a commanding total and restricted Uzbekistan to 97/7, extending their series lead to 2-0 in Bangkok.',
       viewCount: 18400,
-      startTime: new Date('2026-12-23T06:30:00Z'),
+      startTime: makeRealisticMatchTime({ dayOffset: -4, istHour: 12, istMinute: 0, baseMs: baseNow }),
       venue: 'Terdthai Cricket Ground, Bangkok',
       inningsScores: [makeInningsScore(inn1), makeInningsScore(inn2)],
       squads: { home: SQUADS.THA, away: SQUADS.UZB },
@@ -848,7 +493,7 @@ function buildRecentAndCompanionMatches() {
       playerOfTheMatch: { name: 'Austin Lazarus', summary: '64 (41)' },
       preview: 'Thailand opened the T20I series with a decisive 57-run win over Uzbekistan in Bangkok.',
       viewCount: 12100,
-      startTime: new Date('2026-12-21T06:30:00Z'),
+      startTime: makeRealisticMatchTime({ dayOffset: -6, istHour: 12, istMinute: 0, baseMs: baseNow }),
       venue: 'Terdthai Cricket Ground, Bangkok',
       inningsScores: [makeInningsScore(inn1), makeInningsScore(inn2)],
       squads: { home: SQUADS.THA, away: SQUADS.UZB },
@@ -903,7 +548,7 @@ function buildRecentAndCompanionMatches() {
       preview:
         'India chased down 169 with 21 balls remaining after Axar Patel claimed 4/26 and Abhishek Sharma blasted 48 off 19.',
       viewCount: 194000,
-      startTime: new Date('2026-12-22T13:30:00Z'),
+      startTime: makeRealisticMatchTime({ dayOffset: -5, istHour: 19, istMinute: 0, baseMs: baseNow }),
       venue: 'Niranjan Shah Stadium, Khandheri, Rajkot',
       inningsScores: [makeInningsScore(inn1), makeInningsScore(inn2)],
       squads: { home: SQUADS.IND, away: SQUADS.SL },
@@ -985,7 +630,7 @@ function buildRecentAndCompanionMatches() {
       preview:
         'New Zealand set Australia 351 and bowled them out for 273 at Adelaide Oval behind Nathan Smith\'s five-for.',
       viewCount: 112000,
-      startTime: new Date('2026-12-17T03:30:00Z'),
+      startTime: makeRealisticMatchTime({ dayOffset: -10, istHour: 9, istMinute: 0, baseMs: baseNow }),
       venue: 'Adelaide Oval, Adelaide',
       inningsScores: [
         makeInningsScore(inn1),
@@ -1048,7 +693,10 @@ function buildRecentAndCompanionMatches() {
       battingSquad: SQUADS.NZ,
       bowlingSquad: SQUADS.AUS,
       standoutBatters: [{ name: 'Daryl Mitchell', runs: 74, balls: 121 }],
-      standoutBowlers: [{ name: 'Nathan Lyon', overs: '24.3', runs: 67, wickets: 4 }],
+      standoutBowlers: [
+        { name: 'Nathan Lyon', overs: '24.3', runs: 67, wickets: 4 },
+        { name: 'Pat Cummins', overs: '18.0', runs: 54, wickets: 2 },
+      ],
     });
     matches.push({
       matchId: 'recent-men-aus-nz-1st-test',
@@ -1071,7 +719,7 @@ function buildRecentAndCompanionMatches() {
       playerOfTheMatch: { name: 'Pat Cummins', summary: '6/118 Match Figures' },
       preview: 'Australia drew first blood at The Gabba with a 58-run victory in the 1st Test.',
       viewCount: 89300,
-      startTime: new Date('2026-12-10T00:00:00Z'),
+      startTime: makeRealisticMatchTime({ dayOffset: -17, istHour: 5, istMinute: 30, baseMs: baseNow }),
       venue: 'The Gabba, Brisbane',
       inningsScores: [
         makeInningsScore(inn1),
@@ -1130,7 +778,7 @@ function buildRecentAndCompanionMatches() {
       playerOfTheMatch: { name: 'Virat Kohli', summary: '104 (98)' },
       preview: 'Virat Kohli struck a fluent 104 as India chased 285 with 20 balls to spare in Visakhapatnam.',
       viewCount: 154000,
-      startTime: new Date('2026-12-13T08:00:00Z'),
+      startTime: makeRealisticMatchTime({ dayOffset: -14, istHour: 13, istMinute: 30, baseMs: baseNow }),
       venue: 'ACA-VDCA Cricket Stadium, Visakhapatnam',
       inningsScores: [makeInningsScore(inn1), makeInningsScore(inn2)],
       squads: { home: SQUADS.IND, away: SQUADS.SL },
@@ -1139,41 +787,64 @@ function buildRecentAndCompanionMatches() {
     });
   }
 
-  const baseNow = Date.now();
-  const DAY = 24 * 60 * 60 * 1000;
-  const HOUR = 60 * 60 * 1000;
+  {
+    const sl2Inn1 = buildConsistentInnings({
+      innings: 1,
+      teamCode: 'IND',
+      format: 'T20',
+      totalRuns: 186,
+      wicketsFallen: 5,
+      oversStr: '20.0',
+      battingSquad: SQUADS.IND,
+      bowlingSquad: SQUADS.SL,
+      standoutBatters: [{ name: 'Ishan Kishan', runs: 64, balls: 37 }],
+      standoutBowlers: [{ name: 'Maheesh Theekshana', overs: '4.0', runs: 31, wickets: 2 }],
+    });
+    const sl2Inn2 = buildConsistentInnings({
+      innings: 2,
+      teamCode: 'SL',
+      format: 'T20',
+      totalRuns: 156,
+      wicketsFallen: 8,
+      oversStr: '20.0',
+      battingSquad: SQUADS.SL,
+      bowlingSquad: SQUADS.IND,
+      standoutBatters: [{ name: 'Pathum Nissanka', runs: 49, balls: 34 }],
+      standoutBowlers: [{ name: 'Arshdeep Singh', overs: '4.0', runs: 25, wickets: 3 }],
+    });
+    matches.push({
+      matchId: 'upcoming-men-ind-sl-2nd-t20i',
+      title: 'IND vs SL — 2nd T20I',
+      series: 'Sri Lanka tour of India 2026',
+      category: 'International',
+      teams: { home: 'IND', away: 'SL' },
+      format: 'T20',
+      oversLimit: 20,
+      totalInnings: 2,
+      status: 'completed',
+      innings: 2,
+      battingTeam: 'SL',
+      score: { runs: 156, wickets: 8, overs: 20, balls: 0 },
+      target: 187,
+      resultSummary: 'India won by 30 runs',
+      toss: { winner: 'India', decision: 'Batting' },
+      playerOfTheMatch: { name: 'Ishan Kishan', summary: '64 (37)' },
+      preview: 'India sealed the T20I series in Cuttack behind Ishan Kishan and Arshdeep Singh.',
+      viewCount: 52300,
+      startTime: makeRealisticMatchTime({ dayOffset: -3, istHour: 19, istMinute: 0, baseMs: baseNow }),
+      venue: 'Barabati Stadium, Cuttack',
+      inningsScores: [makeInningsScore(sl2Inn1), makeInningsScore(sl2Inn2)],
+      squads: { home: SQUADS.IND, away: SQUADS.SL },
+      scorecard: [sl2Inn1, sl2Inn2],
+      lastSixBalls: ['1', 'W', '0', '4', '1', '2'],
+    });
+  }
 
-  matches.push({
-    matchId: 'upcoming-men-ind-sl-2nd-t20i',
-    title: 'IND vs SL — 2nd T20I',
-    series: 'Sri Lanka tour of India 2026',
-    category: 'International',
-    teams: { home: 'IND', away: 'SL' },
-    format: 'T20',
-    oversLimit: 20,
-    totalInnings: 2,
-    status: 'upcoming',
-    innings: 1,
-    battingTeam: 'IND',
-    score: { runs: 0, wickets: 0, overs: 0, balls: 0 },
-    target: null,
-    resultSummary: '',
-    preview: 'India look to clinch the T20I series in Cuttack after winning the opener in Rajkot.',
-    viewCount: 52300,
-    startTime: new Date(baseNow + 2 * DAY),
-    venue: 'Barabati Stadium, Cuttack',
-    inningsScores: [],
-    squads: { home: SQUADS.IND, away: SQUADS.SL },
-    scorecard: [],
-    lastSeq: 0,
-    lastSixBalls: [],
-  });
-
-  // Companion for New Zealand tour of Australia 2026-27 — 3rd Test (Upcoming)
+  // Companion for New Zealand Tour of Australia, 2027 — 3rd Test (Upcoming)
   matches.push({
     matchId: 'upcoming-men-aus-nz-3rd-test',
     title: 'AUS vs NZ — 3rd Test',
-    series: 'New Zealand tour of Australia 2026-27',
+    series: 'New Zealand Tour of Australia, 2027',
     category: 'International',
     teams: { home: 'AUS', away: 'NZ' },
     format: 'TEST',
@@ -1189,7 +860,13 @@ function buildRecentAndCompanionMatches() {
     resultSummary: '',
     preview: 'Boxing Day style showdown at the MCG as Australia look to hit back against New Zealand.',
     viewCount: 41200,
-    startTime: new Date(baseNow + 4 * DAY),
+    startTime: makeRealisticMatchTime({
+      dayOffset: 7,
+      istHour: 5,
+      istMinute: 0,
+      baseMs: baseNow,
+      ensureFuture: true,
+    }),
     venue: 'Melbourne Cricket Ground, Melbourne',
     inningsScores: [],
     squads: { home: SQUADS.AUS, away: SQUADS.NZ },
@@ -1244,7 +921,7 @@ function buildRecentAndCompanionMatches() {
       preview:
         'Shubman Gill\'s masterclass 172 steered India to a commanding 9-wicket victory in Ahmedabad.',
       viewCount: 186000,
-      startTime: new Date('2026-12-19T08:00:00Z'),
+      startTime: makeRealisticMatchTime({ dayOffset: -8, istHour: 13, istMinute: 30, baseMs: baseNow }),
       venue: 'Narendra Modi Stadium, Ahmedabad',
       inningsScores: [makeInningsScore(inn1), makeInningsScore(inn2)],
       squads: { home: SQUADS.IND, away: SQUADS.SL },
@@ -1326,7 +1003,7 @@ function buildRecentAndCompanionMatches() {
       preview:
         'England built a commanding lead through Joe Root\'s 148 and dismissed South Africa for 332 in the fourth innings.',
       viewCount: 97400,
-      startTime: new Date('2026-12-17T08:00:00Z'),
+      startTime: makeRealisticMatchTime({ dayOffset: -10, istHour: 13, istMinute: 30, baseMs: baseNow }),
       venue: 'The Wanderers Stadium, Johannesburg',
       inningsScores: [
         makeInningsScore(inn1),
@@ -1360,7 +1037,13 @@ function buildRecentAndCompanionMatches() {
     resultSummary: '',
     preview: 'South Africa host England at SuperSport Park for the Boxing Day Test.',
     viewCount: 34500,
-    startTime: new Date(Date.now() + 14 * 60 * 60 * 1000),
+    startTime: makeRealisticMatchTime({
+      dayOffset: 2,
+      istHour: 13,
+      istMinute: 30,
+      baseMs: baseNow,
+      ensureFuture: true,
+    }),
     venue: 'SuperSport Park, Centurion',
     inningsScores: [],
     squads: { home: SQUADS.SA, away: SQUADS.ENG },
@@ -1415,7 +1098,7 @@ function buildRecentAndCompanionMatches() {
       preview:
         'Rohit Sharma\'s blistering 179 powered India to 397/8 before bowling out Sri Lanka for 301 at Chinnaswamy.',
       viewCount: 172000,
-      startTime: new Date('2026-12-16T08:00:00Z'),
+      startTime: makeRealisticMatchTime({ dayOffset: -11, istHour: 13, istMinute: 30, baseMs: baseNow }),
       venue: 'M. Chinnaswamy Stadium, Bengaluru',
       inningsScores: [makeInningsScore(inn1), makeInningsScore(inn2)],
       squads: { home: SQUADS.IND, away: SQUADS.SL },
@@ -1470,7 +1153,7 @@ function buildRecentAndCompanionMatches() {
       preview:
         'Asif Ali\'s all-round display (62 & 3/19) lifted Bahrain to a tense 16-run win in Gelephu.',
       viewCount: 14200,
-      startTime: new Date('2026-12-16T05:30:00Z'),
+      startTime: makeRealisticMatchTime({ dayOffset: -11, istHour: 11, istMinute: 0, baseMs: baseNow }),
       venue: 'Gelephu International Cricket Ground, Gelephu',
       inningsScores: [makeInningsScore(inn1), makeInningsScore(inn2)],
       squads: { home: SQUADS.BHR, away: SQUADS.MDV },
@@ -1524,7 +1207,7 @@ function buildRecentAndCompanionMatches() {
       playerOfTheMatch: { name: 'Imran Anwar', summary: '3/19 (4 ov)' },
       preview: 'Bahrain posted 173/5 and restricted Bhutan to 129/9 in the Tri-Series opener.',
       viewCount: 9800,
-      startTime: new Date('2026-12-14T05:30:00Z'),
+      startTime: makeRealisticMatchTime({ dayOffset: -13, istHour: 11, istMinute: 0, baseMs: baseNow }),
       venue: 'Gelephu International Cricket Ground, Gelephu',
       inningsScores: [makeInningsScore(inn1), makeInningsScore(inn2)],
       squads: { home: SQUADS.BHU, away: SQUADS.BHR },
@@ -1578,7 +1261,7 @@ function buildRecentAndCompanionMatches() {
       playerOfTheMatch: { name: 'Ranjung Mikyo Dorji', summary: '83 (55)' },
       preview: 'Ranjung Mikyo Dorji hammered 83 off 55 before Namgay Thinley spun Bhutan to a 71-run victory.',
       viewCount: 11400,
-      startTime: new Date('2026-12-15T05:30:00Z'),
+      startTime: makeRealisticMatchTime({ dayOffset: -12, istHour: 11, istMinute: 0, baseMs: baseNow }),
       venue: 'Gelephu International Cricket Ground, Gelephu',
       inningsScores: [makeInningsScore(inn1), makeInningsScore(inn2)],
       squads: { home: SQUADS.BHU, away: SQUADS.MDV },
@@ -1635,7 +1318,7 @@ function buildRecentAndCompanionMatches() {
       preview:
         'India Women swept the ODI series 3-0 behind Smriti Mandhana\'s 137 and Shafali Verma\'s 4/31 in Bloemfontein.',
       viewCount: 84200,
-      startTime: new Date('2026-12-22T08:00:00Z'),
+      startTime: makeRealisticMatchTime({ dayOffset: -5, istHour: 13, istMinute: 30, baseMs: baseNow }),
       venue: 'Mangaung Oval, Bloemfontein',
       inningsScores: [makeInningsScore(inn1), makeInningsScore(inn2)],
       squads: { home: SQUADS.SAW, away: SQUADS.INDW },
@@ -1693,7 +1376,7 @@ function buildRecentAndCompanionMatches() {
       preview:
         'Australia Women defended 332/5 despite Harshitha Samarawickrama\'s fighting 109 in Dambulla.',
       viewCount: 62500,
-      startTime: new Date('2026-12-20T04:30:00Z'),
+      startTime: makeRealisticMatchTime({ dayOffset: -7, istHour: 10, istMinute: 0, baseMs: baseNow }),
       venue: 'Rangiri Dambulla International Stadium, Dambulla',
       inningsScores: [makeInningsScore(inn1), makeInningsScore(inn2)],
       squads: { home: SQUADS.SLW, away: SQUADS.AUSW },
@@ -1748,7 +1431,7 @@ function buildRecentAndCompanionMatches() {
       preview:
         'Harmanpreet Kaur anchored 366/5 with 98 before Sayali Satghare bagged 4/43 to seal a 130-run victory.',
       viewCount: 78900,
-      startTime: new Date('2026-12-19T08:00:00Z'),
+      startTime: makeRealisticMatchTime({ dayOffset: -8, istHour: 13, istMinute: 30, baseMs: baseNow }),
       venue: 'Newlands, Cape Town',
       inningsScores: [makeInningsScore(inn1), makeInningsScore(inn2)],
       squads: { home: SQUADS.SAW, away: SQUADS.INDW },
@@ -1803,7 +1486,7 @@ function buildRecentAndCompanionMatches() {
       preview:
         'Georgia Plimmer\'s unbeaten 112 guided New Zealand Women to an emphatic 8-wicket win in Wellington.',
       viewCount: 44100,
-      startTime: new Date('2026-12-18T00:00:00Z'),
+      startTime: makeRealisticMatchTime({ dayOffset: -9, istHour: 5, istMinute: 30, baseMs: baseNow }),
       venue: 'Cello Basin Reserve, Wellington',
       inningsScores: [makeInningsScore(inn1), makeInningsScore(inn2)],
       squads: { home: SQUADS.NZW, away: SQUADS.BANW },
@@ -1830,7 +1513,13 @@ function buildRecentAndCompanionMatches() {
     resultSummary: '',
     preview: 'New Zealand Women aim to wrap up the ODI series in Christchurch.',
     viewCount: 19200,
-    startTime: new Date(Date.now() + 36 * 60 * 60 * 1000),
+    startTime: makeRealisticMatchTime({
+      dayOffset: 2,
+      istHour: 6,
+      istMinute: 30,
+      baseMs: baseNow,
+      ensureFuture: true,
+    }),
     venue: 'Hagley Oval, Christchurch',
     inningsScores: [],
     squads: { home: SQUADS.NZW, away: SQUADS.BANW },
@@ -1885,7 +1574,7 @@ function buildRecentAndCompanionMatches() {
       preview:
         'Chinelle Henry\'s explosive 110 lifted West Indies Women to 295/7 and a 39-run triumph in Roseau.',
       viewCount: 38400,
-      startTime: new Date('2026-12-17T13:30:00Z'),
+      startTime: makeRealisticMatchTime({ dayOffset: -10, istHour: 19, istMinute: 0, baseMs: baseNow }),
       venue: 'Windsor Park, Roseau',
       inningsScores: [makeInningsScore(inn1), makeInningsScore(inn2)],
       squads: { home: SQUADS.WIW, away: SQUADS.PAKW },
@@ -1940,7 +1629,7 @@ function buildRecentAndCompanionMatches() {
       preview:
         'Harmanpreet Kaur\'s commanding century set up India Women\'s 80-run victory in the series opener in Paarl.',
       viewCount: 71300,
-      startTime: new Date('2026-12-16T08:00:00Z'),
+      startTime: makeRealisticMatchTime({ dayOffset: -11, istHour: 13, istMinute: 30, baseMs: baseNow }),
       venue: 'Boland Park, Paarl',
       inningsScores: [makeInningsScore(inn1), makeInningsScore(inn2)],
       squads: { home: SQUADS.SAW, away: SQUADS.INDW },
@@ -1995,7 +1684,7 @@ function buildRecentAndCompanionMatches() {
       preview:
         'Tahlia McGrath ripped through Sri Lanka with 5/14 before Phoebe Litchfield\'s 59 sealed a 5-wicket chase.',
       viewCount: 53800,
-      startTime: new Date('2026-12-15T04:30:00Z'),
+      startTime: makeRealisticMatchTime({ dayOffset: -12, istHour: 10, istMinute: 0, baseMs: baseNow }),
       venue: 'Rangiri Dambulla International Stadium, Dambulla',
       inningsScores: [makeInningsScore(inn1), makeInningsScore(inn2)],
       squads: { home: SQUADS.SLW, away: SQUADS.AUSW },
@@ -2050,7 +1739,7 @@ function buildRecentAndCompanionMatches() {
       preview:
         'Pakistan Women defended 209 cleanly behind Umm e Hani\'s match-winning 4/21 spell in Roseau.',
       viewCount: 36700,
-      startTime: new Date('2026-12-20T13:30:00Z'),
+      startTime: makeRealisticMatchTime({ dayOffset: -7, istHour: 19, istMinute: 0, baseMs: baseNow }),
       venue: 'Windsor Park, Roseau',
       inningsScores: [makeInningsScore(inn1), makeInningsScore(inn2)],
       squads: { home: SQUADS.WIW, away: SQUADS.PAKW },
@@ -2080,7 +1769,13 @@ function buildRecentAndCompanionMatches() {
       target: null,
       resultSummary: '',
       viewCount: 11200,
-      startTime: new Date(now + 18 * HOUR_MS),
+      startTime: makeRealisticMatchTime({
+        dayOffset: 1,
+        istHour: 19,
+        istMinute: 30,
+        baseMs: now,
+        ensureFuture: true,
+      }),
       venue: 'M. A. Chidambaram Stadium, Chennai',
       inningsScores: [],
       squads: { home: SQUADS.IND, away: SQUADS.AUS },
@@ -2104,7 +1799,13 @@ function buildRecentAndCompanionMatches() {
       target: null,
       resultSummary: '',
       viewCount: 6820,
-      startTime: new Date(now + 2 * DAY_MS),
+      startTime: makeRealisticMatchTime({
+        dayOffset: 12,
+        istHour: 19,
+        istMinute: 30,
+        baseMs: now,
+        ensureFuture: true,
+      }),
       venue: 'Rajiv Gandhi International Stadium, Hyderabad',
       inningsScores: [],
       squads: { home: SQUADS.IND, away: SQUADS.SA },
@@ -2115,7 +1816,7 @@ function buildRecentAndCompanionMatches() {
     {
       matchId: 'upcoming-aus-nz-odi-2',
       title: 'AUS vs NZ — 2nd ODI',
-      series: 'New Zealand Tour of Australia, 2026',
+      series: 'New Zealand Tour of Australia, 2027',
       category: 'International',
       teams: { home: 'AUS', away: 'NZ' },
       format: 'ODI',
@@ -2128,7 +1829,13 @@ function buildRecentAndCompanionMatches() {
       target: null,
       resultSummary: '',
       viewCount: 4210,
-      startTime: new Date(now + 3 * DAY_MS),
+      startTime: makeRealisticMatchTime({
+        dayOffset: 5,
+        istHour: 11,
+        istMinute: 30,
+        baseMs: now,
+        ensureFuture: true,
+      }),
       venue: 'Optus Stadium, Perth',
       inningsScores: [],
       squads: { home: SQUADS.AUS, away: SQUADS.NZ },
@@ -2154,7 +1861,13 @@ function buildRecentAndCompanionMatches() {
       target: null,
       resultSummary: '',
       viewCount: 8340,
-      startTime: new Date(now + 7 * DAY_MS),
+      startTime: makeRealisticMatchTime({
+        dayOffset: 23,
+        istHour: 15,
+        istMinute: 30,
+        baseMs: now,
+        ensureFuture: true,
+      }),
       venue: 'Edgbaston, Birmingham',
       inningsScores: [],
       squads: { home: SQUADS.ENG, away: SQUADS.IND },
@@ -2165,7 +1878,7 @@ function buildRecentAndCompanionMatches() {
     {
       matchId: 'upcoming-ind-eng-odi-4',
       title: 'IND vs ENG — 1st T20I',
-      series: 'England Tour of India, 2026',
+      series: 'England T20I Tour of India, 2027',
       category: 'International',
       teams: { home: 'IND', away: 'ENG' },
       format: 'T20',
@@ -2178,7 +1891,13 @@ function buildRecentAndCompanionMatches() {
       target: null,
       resultSummary: '',
       viewCount: 5110,
-      startTime: new Date(now + 4 * DAY_MS),
+      startTime: makeRealisticMatchTime({
+        dayOffset: 31,
+        istHour: 19,
+        istMinute: 0,
+        baseMs: now,
+        ensureFuture: true,
+      }),
       venue: 'Barabati Stadium, Cuttack',
       inningsScores: [],
       squads: { home: SQUADS.IND, away: SQUADS.ENG },
@@ -2187,27 +1906,31 @@ function buildRecentAndCompanionMatches() {
       lastSixBalls: [],
     },
     {
-      matchId: 'upcoming-bgt-5th-test',
-      title: 'IND vs AUS — 5th Test',
-      series: 'Border-Gavaskar Trophy, 2026',
+      matchId: 'upcoming-ind-eng-2nd-t20i',
+      title: 'IND vs ENG — 2nd T20I',
+      series: 'England T20I Tour of India, 2027',
       category: 'International',
-      teams: { home: 'IND', away: 'AUS' },
-      format: 'TEST',
-      oversLimit: null,
-      totalInnings: 4,
+      teams: { home: 'IND', away: 'ENG' },
+      format: 'T20',
+      oversLimit: 20,
+      totalInnings: 2,
       status: 'upcoming',
       innings: 1,
-      currentDay: 1,
-      currentSession: 'Morning',
       battingTeam: 'IND',
       score: { runs: 0, wickets: 0, overs: 0, balls: 0 },
       target: null,
       resultSummary: '',
-      viewCount: 14120,
-      startTime: new Date(now + 6 * DAY_MS),
-      venue: 'Sydney Cricket Ground, Sydney',
+      viewCount: 4920,
+      startTime: makeRealisticMatchTime({
+        dayOffset: 33,
+        istHour: 19,
+        istMinute: 30,
+        baseMs: now,
+        ensureFuture: true,
+      }),
+      venue: 'Eden Gardens, Kolkata',
       inningsScores: [],
-      squads: { home: SQUADS.IND, away: SQUADS.AUS },
+      squads: { home: SQUADS.IND, away: SQUADS.ENG },
       scorecard: [],
       lastSeq: 0,
       lastSixBalls: [],
@@ -2228,7 +1951,13 @@ function buildRecentAndCompanionMatches() {
       target: null,
       resultSummary: '',
       viewCount: 4930,
-      startTime: new Date(now + 2 * DAY_MS),
+      startTime: makeRealisticMatchTime({
+        dayOffset: 2,
+        istHour: 19,
+        istMinute: 0,
+        baseMs: now,
+        ensureFuture: true,
+      }),
       venue: 'M. A. Chidambaram Stadium, Chennai',
       inningsScores: [],
       squads: { home: SQUADS.INDW, away: SQUADS.SAW },
@@ -2254,10 +1983,16 @@ function buildRecentAndCompanionMatches() {
       target: null,
       resultSummary: '',
       viewCount: 3180,
-      startTime: new Date(now + 4 * DAY_MS),
+      startTime: makeRealisticMatchTime({
+        dayOffset: 4,
+        istHour: 9,
+        istMinute: 30,
+        baseMs: now,
+        ensureFuture: true,
+      }),
       venue: 'Wankhede Stadium, Mumbai',
       inningsScores: [],
-      squads: { home: SQUADS.IND, away: SQUADS.IND },
+      squads: { home: SQUADS.MUM, away: SQUADS.DEL },
       scorecard: [],
       lastSeq: 0,
       lastSixBalls: [],
@@ -2309,7 +2044,7 @@ function buildRecentAndCompanionMatches() {
       playerOfTheMatch: { name: 'Beth Mooney', summary: '86 (92)' },
       preview: 'Beth Mooney stroked 86 before Megan Schutt\'s 4/36 sealed a 55-run victory in Dambulla.',
       viewCount: 48600,
-      startTime: new Date('2026-12-17T04:30:00Z'),
+      startTime: makeRealisticMatchTime({ dayOffset: -10, istHour: 10, istMinute: 0, baseMs: baseNow }),
       venue: 'Rangiri Dambulla International Stadium, Dambulla',
       inningsScores: [makeInningsScore(inn1), makeInningsScore(inn2)],
       squads: { home: SQUADS.SLW, away: SQUADS.AUSW },
@@ -2363,7 +2098,7 @@ function buildRecentAndCompanionMatches() {
       playerOfTheMatch: { name: 'Stafanie Taylor', summary: '78* (91)' },
       preview: 'Stafanie Taylor anchored West Indies Women to a 6-wicket win in the series opener.',
       viewCount: 31200,
-      startTime: new Date('2026-12-14T13:30:00Z'),
+      startTime: makeRealisticMatchTime({ dayOffset: -13, istHour: 19, istMinute: 0, baseMs: baseNow }),
       venue: 'Windsor Park, Roseau',
       inningsScores: [makeInningsScore(inn1), makeInningsScore(inn2)],
       squads: { home: SQUADS.WIW, away: SQUADS.PAKW },
@@ -2374,8 +2109,8 @@ function buildRecentAndCompanionMatches() {
 
   // Backfill 1st & 2nd ODI for England Tour of India, 2026
   for (const [num, offsetDays, resText, potmName, potmSum] of [
-    ['1st', 5, 'India won by 7 wickets', 'Virat Kohli', '96 (88)'],
-    ['2nd', 3, 'England won by 4 wickets', 'Joe Root', '104* (97)'],
+    ['1st', 50, 'India won by 7 wickets', 'Virat Kohli', '96 (88)'],
+    ['2nd', 47, 'England won by 4 wickets', 'Joe Root', '104* (97)'],
   ]) {
     const inn1 = buildConsistentInnings({
       innings: 1,
@@ -2386,7 +2121,14 @@ function buildRecentAndCompanionMatches() {
       oversStr: '50.0',
       battingSquad: SQUADS.ENG,
       bowlingSquad: SQUADS.IND,
-      standoutBatters: [{ name: 'Joe Root', runs: num === '2nd' ? 104 : 74, balls: 92 }],
+      standoutBatters: [
+        {
+          name: 'Joe Root',
+          runs: num === '2nd' ? 104 : 74,
+          balls: num === '2nd' ? 97 : 92,
+          notOut: num === '2nd',
+        },
+      ],
       standoutBowlers: [{ name: 'Jasprit Bumrah', overs: '10.0', runs: 46, wickets: 3 }],
     });
     const inn2 = buildConsistentInnings({
@@ -2419,7 +2161,12 @@ function buildRecentAndCompanionMatches() {
       toss: { winner: 'England', decision: 'Batting' },
       playerOfTheMatch: { name: potmName, summary: potmSum },
       viewCount: 8400,
-      startTime: new Date(now - offsetDays * DAY_MS),
+      startTime: makeRealisticMatchTime({
+        dayOffset: -offsetDays,
+        istHour: 13,
+        istMinute: 30,
+        baseMs: now,
+      }),
       venue: num === '1st' ? 'Vidarbha Cricket Association Stadium, Nagpur' : 'Barabati Stadium, Cuttack',
       inningsScores: [makeInningsScore(inn1), makeInningsScore(inn2)],
       squads: { home: SQUADS.IND, away: SQUADS.ENG },
@@ -2430,9 +2177,9 @@ function buildRecentAndCompanionMatches() {
 
   // Backfill 1st, 2nd, 3rd Test for Border-Gavaskar Trophy, 2026
   for (const [num, offsetDays, resText, venue] of [
-    ['1st', 18, 'India won by 142 runs', 'Optus Stadium, Perth'],
-    ['2nd', 13, 'Australia won by 6 wickets', 'Adelaide Oval, Adelaide'],
-    ['3rd', 8, 'Match Drawn', 'The Gabba, Brisbane'],
+    ['1st', 41, 'India won by 142 runs', 'Optus Stadium, Perth'],
+    ['2nd', 35, 'Australia won by 6 wickets', 'Adelaide Oval, Adelaide'],
+    ['3rd', 29, 'Match Drawn', 'The Gabba, Brisbane'],
   ]) {
     const inn1 = buildConsistentInnings({
       innings: 1,
@@ -2501,9 +2248,17 @@ function buildRecentAndCompanionMatches() {
       target: 299,
       resultSummary: resText,
       toss: { winner: 'India', decision: 'Batting' },
-      playerOfTheMatch: { name: 'Jasprit Bumrah', summary: '6/98 Match Figures' },
+      playerOfTheMatch: {
+        name: 'Jasprit Bumrah',
+        summary: num === '1st' ? '8/98 Match Figures' : '6/98 Match Figures',
+      },
       viewCount: 12400,
-      startTime: new Date(now - offsetDays * DAY_MS),
+      startTime: makeRealisticMatchTime({
+        dayOffset: -offsetDays,
+        istHour: venue.includes('Adelaide') ? 9 : 5,
+        istMinute: 30,
+        baseMs: now,
+      }),
       venue,
       inningsScores: [
         makeInningsScore(inn1),
@@ -2561,7 +2316,12 @@ function buildRecentAndCompanionMatches() {
       toss: { winner: 'India Women', decision: 'Batting' },
       playerOfTheMatch: { name: 'Shafali Verma', summary: '58 (34)' },
       viewCount: 7900,
-      startTime: new Date(now - 2 * DAY_MS),
+      startTime: makeRealisticMatchTime({
+        dayOffset: -3,
+        istHour: 19,
+        istMinute: 0,
+        baseMs: now,
+      }),
       venue: 'M. A. Chidambaram Stadium, Chennai',
       inningsScores: [makeInningsScore(inn1), makeInningsScore(inn2)],
       squads: { home: SQUADS.INDW, away: SQUADS.SAW },
@@ -2618,6 +2378,7 @@ export async function ensureRecentMatchesDec2026() {
         { upsert: true, returnDocument: 'after' }
       )
     ),
+    Match.deleteMany({ matchId: { $in: ['upcoming-bgt-5th-test'] } }),
     ...reports.map((article) =>
       NewsArticle.findOneAndUpdate(
         { articleId: article.articleId },

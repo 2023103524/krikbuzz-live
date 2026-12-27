@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { API_URL } from '../../config.js';
+import { ChevronRightIcon } from '../common/ChevronRightIcon.jsx';
 
 function VideoThumbnail({ video }) {
   const [imgError, setImgError] = useState(false);
@@ -82,9 +83,10 @@ export function FeaturedVideosSidebar({ videos: initialVideos, onSelectVideo, on
           <button
             type="button"
             onClick={onViewAll}
-            className="text-[11px] font-bold text-gray-500 hover:text-[#009270]"
+            className="inline-flex items-center gap-0.5 leading-none text-[11px] font-bold text-gray-500 hover:text-[#009270] transition"
           >
-            VIEW ALL &gt;
+            <span>VIEW ALL</span>
+            <ChevronRightIcon className="w-3.5 h-3.5 shrink-0" />
           </button>
         )}
       </div>

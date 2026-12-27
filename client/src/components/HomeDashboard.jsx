@@ -2,11 +2,12 @@ import { useState } from 'react';
 import {
   NEWS_FALLBACK_IMAGE,
   formatRelativeTime,
-  getOutcomeBadgeClass,
   handleNewsImageError,
 } from '../config.js';
 import { useAuth } from '../context/AuthContext.jsx';
 import { TeamFlag, getFullTeamName } from './common/TeamFlag.jsx';
+import { RecentBallsStrip } from './common/RecentBallsStrip.jsx';
+import { LeaderboardPanel } from './LeaderboardPanel.jsx';
 import { PredictionsPanel } from './PredictionsPanel.jsx';
 import { ChatPanel } from './ChatPanel.jsx';
 import { AskPanel } from './AskPanel.jsx';
@@ -61,7 +62,6 @@ export function HomeDashboard({
     .slice(0, 8)
     .reverse();
   const latestBall = recentDetailedBalls[recentDetailedBalls.length - 1] || null;
-  const lastSix = Array.isArray(liveMatch?.lastSixBalls) ? liveMatch.lastSixBalls : [];
 
   async function handleAdminSimulate() {
     if (simulatingBall) return;
@@ -223,54 +223,15 @@ export function HomeDashboard({
             )}
 
             {/* Recent Deliveries with Over.Ball markers, seq tooltip, and Over separators */}
-            <div
-              className="w-full min-w-0 flex items-center gap-1.5 overflow-x-auto no-scrollbar touch-pan-x pb-0.5"
-              aria-label="Recent deliveries"
-            >
-              <span className="text-[10px] font-bold uppercase tracking-wider text-gray-400 shrink-0 mr-0.5">
-                Recent
-              </span>
-              {recentDetailedBalls.length > 0
-                ? recentDetailedBalls.map((b, idx) => {
-                    const prev = idx > 0 ? recentDetailedBalls[idx - 1] : null;
-                    const newOverStarted = prev && prev.over !== b.over;
-                    return (
-                      <div
-                        key={b.seq}
-                        title={`Over ${b.over}.${b.ballInOver} · seq #${b.seq}`}
-                        data-seq={b.seq}
-                        className={`flex flex-col items-center shrink-0 ${
-                          newOverStarted ? 'border-l-2 border-emerald-400 pl-1.5 ml-0.5' : ''
-                        }`}
-                      >
-                        <span
-                          className={`inline-flex h-6 min-w-6 px-1 items-center justify-center rounded-full text-[11px] font-bold ${getOutcomeBadgeClass(
-                            b.outcome
-                          )}`}
-                        >
-                          {b.outcome}
-                        </span>
-                        <span className="text-[9px] font-mono text-gray-500 tabular-nums mt-0.5">
-                          {b.over}.{b.ballInOver}
-                        </span>
-                      </div>
-                    );
-                  })
-                : lastSix.map((outcome, idx) => (
-                    <span
-                      key={`${idx}-${outcome}`}
-                      className={`inline-flex h-6 min-w-6 px-1 items-center justify-center rounded-full text-[11px] font-bold shrink-0 ${getOutcomeBadgeClass(
-                        outcome
-                      )}`}
-                    >
-                      {outcome}
-                    </span>
-                  ))}
-            </div>
+            <RecentBallsStrip balls={liveBalls} match={liveMatch} maxBalls={8} label="Recent" />
 
             {latestBall?.aiNote && (
               <p className="rounded-md bg-emerald-50/80 border border-emerald-200 px-2.5 py-1.5 text-[11px] font-semibold text-[#007358]">
-                AI Commentary ({latestBall.over}.{latestBall.ballInOver}): {latestBall.aiNote}
+                AI Commentary ({latestBall.over}.{latestBall.ballInOver}
+                {latestBall.outcome === 'WD' || latestBall.outcome === 'NB'
+                  ? ` (${latestBall.outcome})`
+                  : ''}
+                ): {latestBall.aiNote}
               </p>
             )}
 
@@ -278,62 +239,103 @@ export function HomeDashboard({
 
             {/* Compact Live Interactive Tabs directly on Homepage */}
             <div className="pt-1 space-y-2.5">
-              <div
-                role="tablist"
-                aria-label="Live Match Interactive Centre"
-                className="grid grid-cols-4 rounded-lg bg-gray-100 p-1 gap-1"
-              >
-                {[
+              {(() => {
+                const homeTabs = [
                   { id: 'predictions', label: 'Predict' },
+                  { id: 'leaderboard', label: 'Leaderboard' },
                   { id: 'chat', label: 'Fan Chat' },
                   { id: 'ai', label: 'Ask AI' },
                   { id: 'feed', label: 'Ball Feed' },
-                ].map((tab) => (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    role="tab"
-                    aria-selected={homeInteractiveTab === tab.id}
-                    onClick={() => setHomeInteractiveTab(tab.id)}
-                    className={`min-h-[44px] sm:min-h-0 rounded-md py-1.5 px-1 text-[11px] sm:text-xs font-bold whitespace-nowrap transition ${
-                      homeInteractiveTab === tab.id
-                        ? 'bg-white text-[#009270] shadow-sm'
-                        : 'text-gray-600 hover:text-gray-900'
-                    }`}
+                ];
+                return (
+                  <div
+                    role="tablist"
+                    aria-label="Live Match Interactive Centre"
+                    className="flex overflow-x-auto no-scrollbar sm:grid sm:grid-cols-5 rounded-lg bg-gray-100 p-1 gap-1"
+                    onKeyDown={(e) => {
+                      const idx = homeTabs.findIndex((t) => t.id === homeInteractiveTab);
+                      if (idx < 0) return;
+                      if (e.key === 'ArrowRight') {
+                        e.preventDefault();
+                        setHomeInteractiveTab(homeTabs[(idx + 1) % homeTabs.length].id);
+                      } else if (e.key === 'ArrowLeft') {
+                        e.preventDefault();
+                        setHomeInteractiveTab(
+                          homeTabs[(idx - 1 + homeTabs.length) % homeTabs.length].id
+                        );
+                      } else if (e.key === 'Home') {
+                        e.preventDefault();
+                        setHomeInteractiveTab(homeTabs[0].id);
+                      } else if (e.key === 'End') {
+                        e.preventDefault();
+                        setHomeInteractiveTab(homeTabs[homeTabs.length - 1].id);
+                      }
+                    }}
                   >
-                    {tab.label}
-                  </button>
-                ))}
-              </div>
+                    {homeTabs.map((tab) => (
+                      <button
+                        key={tab.id}
+                        id={`home-tab-${tab.id}`}
+                        type="button"
+                        role="tab"
+                        aria-selected={homeInteractiveTab === tab.id}
+                        aria-controls={`home-panel-${tab.id}`}
+                        onClick={() => setHomeInteractiveTab(tab.id)}
+                        className={`min-h-[44px] sm:min-h-0 shrink-0 px-3 sm:px-1 rounded-md py-1.5 text-[11px] sm:text-xs font-bold whitespace-nowrap transition ${
+                          homeInteractiveTab === tab.id
+                            ? 'bg-white text-[#009270] shadow-sm'
+                            : 'text-gray-600 hover:text-gray-900'
+                        }`}
+                      >
+                        {tab.label}
+                      </button>
+                    ))}
+                  </div>
+                );
+              })()}
 
-              {homeInteractiveTab === 'predictions' && (
-                <PredictionsPanel
-                  matchId="demo"
-                  match={liveMatch}
-                  balls={liveBalls}
-                  lastSeq={lastSeq}
-                  leaderboard={leaderboard}
-                  onLeaderboardLoaded={setLeaderboard}
-                  lastPredictionEvent={lastPredictionEvent}
-                  onOpenAuth={onOpenAuth}
-                />
-              )}
-              {homeInteractiveTab === 'chat' && (
-                <ChatPanel
-                  matchId="demo"
-                  chatMessages={chatMessages}
-                  onHydrateChat={hydrateChatMessages}
-                  onOpenAuth={onOpenAuth}
-                />
-              )}
-              {homeInteractiveTab === 'ai' && <AskPanel matchId="demo" />}
-              {homeInteractiveTab === 'feed' && (
-                <BallFeed
-                  balls={liveBalls}
-                  isLoading={isLoadingBalls}
-                  lastUpdated={lastUpdated}
-                />
-              )}
+              <div
+                id={`home-panel-${homeInteractiveTab}`}
+                role="tabpanel"
+                aria-labelledby={`home-tab-${homeInteractiveTab}`}
+              >
+                {homeInteractiveTab === 'predictions' && (
+                  <PredictionsPanel
+                    matchId="demo"
+                    match={liveMatch}
+                    balls={liveBalls}
+                    lastSeq={lastSeq}
+                    leaderboard={leaderboard}
+                    onLeaderboardLoaded={setLeaderboard}
+                    lastPredictionEvent={lastPredictionEvent}
+                    onOpenAuth={onOpenAuth}
+                  />
+                )}
+                {homeInteractiveTab === 'leaderboard' && (
+                  <LeaderboardPanel
+                    matchId="demo"
+                    leaderboard={leaderboard}
+                    onLeaderboardLoaded={setLeaderboard}
+                    userId={user?.id || null}
+                  />
+                )}
+                {homeInteractiveTab === 'chat' && (
+                  <ChatPanel
+                    matchId="demo"
+                    chatMessages={chatMessages}
+                    onHydrateChat={hydrateChatMessages}
+                    onOpenAuth={onOpenAuth}
+                  />
+                )}
+                {homeInteractiveTab === 'ai' && <AskPanel matchId="demo" />}
+                {homeInteractiveTab === 'feed' && (
+                  <BallFeed
+                    balls={liveBalls}
+                    isLoading={isLoadingBalls}
+                    lastUpdated={lastUpdated}
+                  />
+                )}
+              </div>
             </div>
 
             <button

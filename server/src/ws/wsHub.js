@@ -32,7 +32,16 @@ function sendFrameToClient(client, payload, serialized) {
     client._pendingLive.push(payload);
     return;
   }
-  if (payload?.type === 'ball') {
+  if (payload?.type === 'reset' || payload?.type === 'match_reset') {
+    client._lastSentSeq = payload.seq ?? 0;
+    client._runId = payload.runId || null;
+  } else if (payload?.type === 'ball') {
+    if (payload.runId && client._runId && payload.runId !== client._runId) {
+      client._lastSentSeq = 0;
+      client._runId = payload.runId;
+    } else if (payload.runId && !client._runId) {
+      client._runId = payload.runId;
+    }
     const ballSeq = payload.seq ?? payload.ball?.seq;
     if (typeof ballSeq === 'number') {
       if (typeof client._lastSentSeq === 'number' && ballSeq <= client._lastSentSeq) {
@@ -40,8 +49,6 @@ function sendFrameToClient(client, payload, serialized) {
       }
       client._lastSentSeq = ballSeq;
     }
-  } else if (payload?.type === 'match_reset') {
-    client._lastSentSeq = payload.seq ?? 0;
   }
   safeSend(client, serialized || payload);
 }
@@ -115,8 +122,8 @@ async function handleSubscribe(ws, msg, { emitBallFramesOnSince = false } = {}) 
       : null;
   const lastSeq =
     rawSince !== null && Number.isFinite(rawSince) && rawSince >= 0 ? rawSince : null;
-
-  safeSend(ws, { type: 'subscribed', matchId, since: lastSeq ?? 0 });
+  const clientRunId =
+    typeof msg.runId === 'string' && msg.runId.trim() ? msg.runId.trim() : null;
 
   try {
     const match = await Match.findOne({ matchId }).select('-__v').lean();
@@ -127,8 +134,48 @@ async function handleSubscribe(ws, msg, { emitBallFramesOnSince = false } = {}) 
       return;
     }
 
-    if (lastSeq !== null && (lastSeq > 0 || emitBallFramesOnSince)) {
-      const missedBalls = await Ball.find({ matchId, seq: { $gt: lastSeq } })
+    const serverRunId = match.runId || '';
+    const serverLastSeq = match.lastSeq ?? 0;
+    const isRunReset = Boolean(
+      (clientRunId && serverRunId && clientRunId !== serverRunId) ||
+        (lastSeq !== null && lastSeq > serverLastSeq)
+    );
+    ws._runId = serverRunId || null;
+
+    let effectiveSince = lastSeq;
+    if (isRunReset) {
+      effectiveSince = 0;
+      ws._lastSentSeq = 0;
+    }
+
+    safeSend(ws, {
+      type: 'subscribed',
+      matchId,
+      runId: serverRunId,
+      since: effectiveSince ?? 0,
+    });
+
+    if (isRunReset) {
+      safeSend(ws, {
+        type: 'reset',
+        matchId,
+        runId: serverRunId,
+        seq: 0,
+        lastSeq: 0,
+        score: match.score || { runs: 0, wickets: 0, overs: 0, balls: 0 },
+        currentInnings: match.innings || 1,
+        status: match.status || 'live',
+        match,
+      });
+    }
+
+    if (effectiveSince !== null && (effectiveSince > 0 || emitBallFramesOnSince || isRunReset)) {
+      const ballQuery = {
+        matchId,
+        ...(serverRunId ? { runId: serverRunId } : {}),
+        seq: { $gt: effectiveSince },
+      };
+      const missedBalls = await Ball.find(ballQuery)
         .select('-__v')
         .sort({ seq: 1 })
         .limit(CATCHUP_LIMIT)
@@ -145,6 +192,7 @@ async function handleSubscribe(ws, msg, { emitBallFramesOnSince = false } = {}) 
               type: 'ball',
               seq: b.seq,
               matchId,
+              runId: serverRunId,
               ball: b,
               match,
               lastSeq: match.lastSeq,
@@ -159,6 +207,7 @@ async function handleSubscribe(ws, msg, { emitBallFramesOnSince = false } = {}) 
           safeSend(ws, {
             type: 'catchup',
             matchId,
+            runId: serverRunId,
             balls: missedBalls,
             match,
             lastSeq: match.lastSeq,
@@ -170,6 +219,7 @@ async function handleSubscribe(ws, msg, { emitBallFramesOnSince = false } = {}) 
     safeSend(ws, {
       type: 'snapshot',
       matchId,
+      runId: serverRunId,
       match,
       lastSeq: match.lastSeq,
     });
@@ -220,12 +270,14 @@ export function initWebSocketHub(httpServer, { allowedOrigins = [] } = {}) {
     ws._replaying = false;
     ws._pendingLive = [];
     ws._lastSentSeq = null;
+    ws._runId = null;
 
     if (req?.url) {
       try {
         const parsedUrl = new URL(req.url, 'http://localhost');
         const qMatchId = parsedUrl.searchParams.get('matchId');
         const qSinceRaw = parsedUrl.searchParams.get('since');
+        const qRunId = parsedUrl.searchParams.get('runId');
         if (qMatchId || qSinceRaw !== null) {
           const parsedSince = qSinceRaw !== null ? Number(qSinceRaw) : null;
           ws._lastSentSeq =
@@ -236,6 +288,7 @@ export function initWebSocketHub(httpServer, { allowedOrigins = [] } = {}) {
             ws,
             {
               matchId: qMatchId || 'demo',
+              runId: qRunId || undefined,
               since:
                 parsedSince !== null && Number.isFinite(parsedSince) && parsedSince >= 0
                   ? parsedSince
@@ -316,6 +369,7 @@ export function initWebSocketHub(httpServer, { allowedOrigins = [] } = {}) {
       type: 'ball',
       seq: ball.seq,
       matchId: match.matchId,
+      runId: match.runId || ball.runId || '',
       ball,
       match,
       lastSeq: match.lastSeq,
@@ -324,10 +378,11 @@ export function initWebSocketHub(httpServer, { allowedOrigins = [] } = {}) {
 
   onMatchResetHandler = ({ match }) => {
     broadcastToMatch(match.matchId, {
-      type: 'match_reset',
+      type: 'reset',
       matchId: match.matchId,
-      seq: match.lastSeq ?? 0,
-      lastSeq: match.lastSeq ?? 0,
+      runId: match.runId || '',
+      seq: 0,
+      lastSeq: 0,
       score: match.score || { runs: 0, wickets: 0, overs: 0, balls: 0 },
       currentInnings: match.innings || 1,
       status: match.status || 'live',

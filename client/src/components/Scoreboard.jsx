@@ -1,5 +1,6 @@
-import { getFormatBadgeClass, getOutcomeBadgeClass } from '../config.js';
+import { getFormatBadgeClass } from '../config.js';
 import { TeamFlag, getFullTeamName } from './common/TeamFlag.jsx';
+import { RecentBallsStrip } from './common/RecentBallsStrip.jsx';
 
 function calculateRunRate(score) {
   if (!score) {
@@ -28,7 +29,7 @@ function buildChaseEquation(match) {
   } · RRR ${rrr}`;
 }
 
-export function Scoreboard({ match }) {
+export function Scoreboard({ match, balls: liveBalls = [] }) {
   if (!match) {
     return (
       <section className="sticky top-0 z-10 bg-white border-b border-gray-200 shadow-sm px-4 py-4 animate-pulse">
@@ -125,23 +126,16 @@ export function Scoreboard({ match }) {
       )}
 
       <div className="mt-2.5 pt-2 border-t border-gray-100 flex items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5 overflow-x-auto">
-          <span className="text-[10px] font-semibold uppercase tracking-wider text-gray-400 mr-0.5 shrink-0">
-            Last 6
-          </span>
-          {lastSix.length === 0 ? (
-            <span className="text-xs text-gray-400">—</span>
-          ) : (
-            lastSix.map((outcome, idx) => (
-              <span
-                key={`${idx}-${outcome}`}
-                className={`inline-flex h-6 min-w-6 px-1 items-center justify-center rounded-full text-[11px] font-bold shrink-0 ${getOutcomeBadgeClass(
-                  outcome
-                )}`}
-              >
-                {outcome}
+        <div className="min-w-0 flex-1">
+          {lastSix.length === 0 && liveBalls.length === 0 ? (
+            <div className="flex items-center gap-1.5">
+              <span className="text-[10px] font-semibold uppercase tracking-wider text-gray-400 mr-0.5 shrink-0">
+                Recent
               </span>
-            ))
+              <span className="text-xs text-gray-400">—</span>
+            </div>
+          ) : (
+            <RecentBallsStrip balls={liveBalls} match={match} maxBalls={8} label="Recent" />
           )}
         </div>
 

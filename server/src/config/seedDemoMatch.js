@@ -1,4 +1,10 @@
 import { Match } from '../models/Match.js';
+import { hasAllowedStartMinute, makeRealisticMatchTime } from '../utils/matchTime.js';
+import {
+  buildConsistentInnings,
+  makeInningsScore,
+  validateCompletedMatchIntegrity,
+} from '../utils/scorecardBuilder.js';
 
 const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
@@ -121,6 +127,32 @@ const TEAM_SQUADS = {
     { name: 'V. Chakravarthy', role: 'Bowler', isCaptain: false, isKeeper: false },
     { name: 'V. Arora', role: 'Bowler', isCaptain: false, isKeeper: false },
   ],
+  MUM: [
+    { name: 'P. Shaw', role: 'Batter', isCaptain: false, isKeeper: false },
+    { name: 'Y. Jaiswal', role: 'Batter', isCaptain: false, isKeeper: false },
+    { name: 'A. Rahane', role: 'Batter', isCaptain: true, isKeeper: false },
+    { name: 'S. Iyer', role: 'Batter', isCaptain: false, isKeeper: false },
+    { name: 'S. Yadav', role: 'Batter', isCaptain: false, isKeeper: false },
+    { name: 'S. Dube', role: 'All-rounder', isCaptain: false, isKeeper: false },
+    { name: 'H. Tamore', role: 'Wicketkeeper', isCaptain: false, isKeeper: true },
+    { name: 'S. Thakur', role: 'All-rounder', isCaptain: false, isKeeper: false },
+    { name: 'T. Kotian', role: 'All-rounder', isCaptain: false, isKeeper: false },
+    { name: 'S. Mulani', role: 'Bowler', isCaptain: false, isKeeper: false },
+    { name: 'T. Deshpande', role: 'Bowler', isCaptain: false, isKeeper: false },
+  ],
+  DEL: [
+    { name: 'P. Arya', role: 'Batter', isCaptain: false, isKeeper: false },
+    { name: 'Y. Dhull', role: 'Batter', isCaptain: false, isKeeper: false },
+    { name: 'A. Badoni', role: 'Batter', isCaptain: true, isKeeper: false },
+    { name: 'R. Pant', role: 'Wicketkeeper', isCaptain: false, isKeeper: true },
+    { name: 'S. Rawat', role: 'Batter', isCaptain: false, isKeeper: false },
+    { name: 'L. Yadav', role: 'All-rounder', isCaptain: false, isKeeper: false },
+    { name: 'H. Shokeen', role: 'All-rounder', isCaptain: false, isKeeper: false },
+    { name: 'H. Rana', role: 'Bowler', isCaptain: false, isKeeper: false },
+    { name: 'N. Saini', role: 'Bowler', isCaptain: false, isKeeper: false },
+    { name: 'I. Sharma', role: 'Bowler', isCaptain: false, isKeeper: false },
+    { name: 'S. Sharma', role: 'Bowler', isCaptain: false, isKeeper: false },
+  ],
   INDW: [
     { name: 'S. Mandhana', role: 'Batter', isCaptain: false, isKeeper: false },
     { name: 'S. Verma', role: 'Batter', isCaptain: false, isKeeper: false },
@@ -149,7 +181,324 @@ const TEAM_SQUADS = {
   ],
 };
 
-function buildSeedMatches(now) {
+export function buildSeedMatches(now = Date.now()) {
+  const miImpactSquad = TEAM_SQUADS.MI.map((p) =>
+    p.name === 'N. Dhir'
+      ? { ...p, isImpactPlayer: true }
+      : p.name === 'A. Madhwal'
+      ? { ...p, isSubbedOut: true }
+      : p
+  );
+  const cskImpactSquad = TEAM_SQUADS.CSK.map((p) =>
+    p.name === 'S. Dube'
+      ? { ...p, isImpactPlayer: true }
+      : p.name === 'T. Deshpande'
+      ? { ...p, isSubbedOut: true }
+      : p
+  );
+
+  const miCskInn1 = buildConsistentInnings({
+    innings: 1,
+    teamCode: 'MI',
+    format: 'T20',
+    totalRuns: 178,
+    wicketsFallen: 7,
+    oversStr: '20.0',
+    battingSquad: miImpactSquad,
+    bowlingSquad: cskImpactSquad,
+    standoutBatters: [
+      { name: 'R. Sharma', runs: 44, balls: 29 },
+      { name: 'I. Kishan', runs: 28, balls: 20 },
+      { name: 'S. Yadav', runs: 52, balls: 31 },
+      { name: 'T. Varma', runs: 21, balls: 18 },
+      { name: 'H. Pandya', runs: 19, balls: 12, notOut: true },
+      { name: 'T. David', runs: 5, balls: 6 },
+      { name: 'N. Dhir', runs: 0, balls: 3, notOut: true, isImpactPlayer: true },
+    ],
+    standoutBowlers: [
+      { name: 'D. Chahar', overs: '4.0', runs: 34, wickets: 1 },
+      { name: 'T. Deshpande', overs: '4.0', runs: 41, wickets: 1, isSubbedOut: true },
+      { name: 'R. Jadeja', overs: '4.0', runs: 29, wickets: 1 },
+      { name: 'M. Pathirana', overs: '4.0', runs: 32, wickets: 3 },
+      { name: 'S. Thakur', overs: '4.0', runs: 39, wickets: 1 },
+    ],
+    extrasPreset: { b: 0, lb: 3, w: 4, nb: 1 },
+  });
+  const miCskInn2 = buildConsistentInnings({
+    innings: 2,
+    teamCode: 'CSK',
+    format: 'T20',
+    totalRuns: 182,
+    wicketsFallen: 5,
+    oversStr: '19.2',
+    battingSquad: cskImpactSquad,
+    bowlingSquad: miImpactSquad,
+    standoutBatters: [
+      { name: 'R. Gaikwad', runs: 36, balls: 24 },
+      { name: 'R. Ravindra', runs: 22, balls: 17 },
+      { name: 'S. Dube', runs: 66, balls: 35, notOut: true, isImpactPlayer: true },
+      { name: 'D. Mitchell', runs: 18, balls: 15 },
+      { name: 'R. Jadeja', runs: 14, balls: 13 },
+      { name: 'MS Dhoni', runs: 16, balls: 7, notOut: true },
+    ],
+    standoutBowlers: [
+      { name: 'J. Bumrah', overs: '4.0', runs: 24, wickets: 2 },
+      { name: 'G. Coetzee', overs: '4.0', runs: 42, wickets: 1 },
+      { name: 'P. Chawla', overs: '4.0', runs: 35, wickets: 1 },
+      { name: 'H. Pandya', overs: '4.0', runs: 43, wickets: 1 },
+      { name: 'A. Madhwal', overs: '3.2', runs: 35, wickets: 0, isSubbedOut: true },
+    ],
+    extrasPreset: { b: 1, lb: 2, w: 6, nb: 0 },
+  });
+
+  const indwSawInn1 = buildConsistentInnings({
+    innings: 1,
+    teamCode: 'SAW',
+    format: 'T20',
+    totalRuns: 157,
+    wicketsFallen: 6,
+    oversStr: '20.0',
+    battingSquad: TEAM_SQUADS.SAW,
+    bowlingSquad: TEAM_SQUADS.INDW,
+    standoutBatters: [
+      { name: 'L. Wolvaardt', runs: 54, balls: 42 },
+      { name: 'T. Brits', runs: 31, balls: 26 },
+      { name: 'M. Kapp', runs: 39, balls: 27, notOut: true },
+      { name: 'C. Tryon', runs: 18, balls: 12, notOut: true },
+    ],
+    standoutBowlers: [
+      { name: 'D. Sharma', overs: '4.0', runs: 26, wickets: 2 },
+      { name: 'R. Singh Thakur', overs: '4.0', runs: 31, wickets: 2 },
+    ],
+    extrasPreset: { b: 1, lb: 2, w: 7, nb: 1 },
+  });
+  const indwSawInn2 = buildConsistentInnings({
+    innings: 2,
+    teamCode: 'INDW',
+    format: 'T20',
+    totalRuns: 161,
+    wicketsFallen: 3,
+    oversStr: '18.1',
+    battingSquad: TEAM_SQUADS.INDW,
+    bowlingSquad: TEAM_SQUADS.SAW,
+    standoutBatters: [
+      { name: 'S. Mandhana', runs: 74, balls: 49, notOut: true },
+      { name: 'S. Verma', runs: 29, balls: 19 },
+      { name: 'J. Rodrigues', runs: 26, balls: 21 },
+      { name: 'H. Kaur', runs: 18, balls: 15, notOut: true },
+    ],
+    standoutBowlers: [
+      { name: 'M. Kapp', overs: '4.0', runs: 28, wickets: 1 },
+      { name: 'N. Mlaba', overs: '4.0', runs: 33, wickets: 1 },
+    ],
+    extrasPreset: { b: 0, lb: 2, w: 6, nb: 0 },
+  });
+
+  const indEngInn1 = buildConsistentInnings({
+    innings: 1,
+    teamCode: 'IND',
+    format: 'ODI',
+    totalRuns: 314,
+    wicketsFallen: 6,
+    oversStr: '50.0',
+    battingSquad: TEAM_SQUADS.IND,
+    bowlingSquad: TEAM_SQUADS.ENG,
+    standoutBatters: [
+      { name: 'R. Sharma', runs: 46, balls: 41 },
+      { name: 'S. Gill', runs: 112, balls: 101 },
+      { name: 'V. Kohli', runs: 64, balls: 70 },
+      { name: 'R. Pant', runs: 41, balls: 34 },
+      { name: 'H. Pandya', runs: 28, balls: 20, notOut: true },
+    ],
+    standoutBowlers: [
+      { name: 'J. Archer', overs: '10.0', runs: 58, wickets: 2 },
+      { name: 'M. Wood', overs: '10.0', runs: 67, wickets: 1 },
+      { name: 'A. Rashid', overs: '10.0', runs: 54, wickets: 2 },
+      { name: 'G. Atkinson', overs: '10.0', runs: 64, wickets: 1 },
+    ],
+    extrasPreset: { b: 2, lb: 5, w: 10, nb: 1 },
+  });
+  const indEngInn2 = buildConsistentInnings({
+    innings: 2,
+    teamCode: 'ENG',
+    format: 'ODI',
+    totalRuns: 272,
+    wicketsFallen: 10,
+    oversStr: '47.4',
+    battingSquad: TEAM_SQUADS.ENG,
+    bowlingSquad: TEAM_SQUADS.IND,
+    standoutBatters: [
+      { name: 'P. Salt', runs: 38, balls: 29 },
+      { name: 'B. Duckett', runs: 24, balls: 28 },
+      { name: 'J. Root', runs: 78, balls: 89 },
+      { name: 'H. Brook', runs: 49, balls: 46 },
+      { name: 'J. Buttler', runs: 36, balls: 34 },
+    ],
+    standoutBowlers: [
+      { name: 'J. Bumrah', overs: '9.4', runs: 41, wickets: 3 },
+      { name: 'A. Singh', overs: '9.0', runs: 59, wickets: 2 },
+      { name: 'K. Yadav', overs: '10.0', runs: 52, wickets: 3 },
+      { name: 'A. Patel', overs: '10.0', runs: 48, wickets: 2 },
+    ],
+    extrasPreset: { b: 0, lb: 4, w: 9, nb: 1 },
+  });
+
+  const bgtInn1 = buildConsistentInnings({
+    innings: 1,
+    teamCode: 'AUS',
+    format: 'TEST',
+    totalRuns: 342,
+    wicketsFallen: 10,
+    oversStr: '104.2',
+    battingSquad: TEAM_SQUADS.AUS,
+    bowlingSquad: TEAM_SQUADS.IND,
+    standoutBatters: [
+      { name: 'T. Head', runs: 88, balls: 112 },
+      { name: 'S. Smith', runs: 104, balls: 185 },
+      { name: 'M. Marsh', runs: 47, balls: 74 },
+    ],
+    standoutBowlers: [
+      { name: 'J. Bumrah', overs: '26.2', runs: 62, wickets: 5 },
+      { name: 'R. Jadeja', overs: '28.0', runs: 79, wickets: 3 },
+    ],
+    extrasPreset: { b: 4, lb: 6, w: 2, nb: 2 },
+  });
+  const bgtInn2 = buildConsistentInnings({
+    innings: 2,
+    teamCode: 'IND',
+    format: 'TEST',
+    totalRuns: 389,
+    wicketsFallen: 10,
+    oversStr: '118.5',
+    battingSquad: TEAM_SQUADS.IND,
+    bowlingSquad: TEAM_SQUADS.AUS,
+    standoutBatters: [
+      { name: 'S. Gill', runs: 92, balls: 158 },
+      { name: 'V. Kohli', runs: 118, balls: 204 },
+      { name: 'R. Pant', runs: 64, balls: 71 },
+    ],
+    standoutBowlers: [
+      { name: 'P. Cummins', overs: '29.0', runs: 84, wickets: 4 },
+      { name: 'M. Starc', overs: '27.5', runs: 96, wickets: 3 },
+    ],
+    extrasPreset: { b: 6, lb: 8, w: 1, nb: 4 },
+  });
+  const bgtInn3 = buildConsistentInnings({
+    innings: 3,
+    teamCode: 'AUS',
+    format: 'TEST',
+    totalRuns: 291,
+    wicketsFallen: 10,
+    oversStr: '88.1',
+    battingSquad: TEAM_SQUADS.AUS,
+    bowlingSquad: TEAM_SQUADS.IND,
+    standoutBatters: [
+      { name: 'T. Head', runs: 76, balls: 94 },
+      { name: 'S. Smith', runs: 58, balls: 116 },
+    ],
+    standoutBowlers: [
+      { name: 'J. Bumrah', overs: '21.1', runs: 42, wickets: 3 },
+      { name: 'R. Jadeja', overs: '24.0', runs: 68, wickets: 4 },
+    ],
+    extrasPreset: { b: 2, lb: 5, w: 1, nb: 3 },
+  });
+  const bgtInn4 = buildConsistentInnings({
+    innings: 4,
+    teamCode: 'IND',
+    format: 'TEST',
+    totalRuns: 248,
+    wicketsFallen: 4,
+    oversStr: '68.3',
+    battingSquad: TEAM_SQUADS.IND,
+    bowlingSquad: TEAM_SQUADS.AUS,
+    standoutBatters: [
+      { name: 'R. Sharma', runs: 48, balls: 82 },
+      { name: 'S. Gill', runs: 84, balls: 141, notOut: true },
+      { name: 'R. Pant', runs: 56, balls: 58, notOut: true },
+    ],
+    standoutBowlers: [
+      { name: 'P. Cummins', overs: '19.0', runs: 62, wickets: 2 },
+      { name: 'M. Starc', overs: '16.3', runs: 69, wickets: 2 },
+    ],
+    extrasPreset: { b: 3, lb: 6, w: 1, nb: 2 },
+  });
+
+  const ranjiInn1 = buildConsistentInnings({
+    innings: 1,
+    teamCode: 'DEL',
+    format: 'TEST',
+    totalRuns: 284,
+    wicketsFallen: 10,
+    oversStr: '82.3',
+    battingSquad: TEAM_SQUADS.DEL,
+    bowlingSquad: TEAM_SQUADS.MUM,
+    standoutBatters: [
+      { name: 'R. Pant', runs: 68, balls: 82 },
+      { name: 'H. Rana', runs: 41, balls: 55, notOut: true },
+    ],
+    standoutBowlers: [
+      { name: 'S. Thakur', overs: '22.3', runs: 64, wickets: 4 },
+      { name: 'T. Deshpande', overs: '19.0', runs: 58, wickets: 3 },
+    ],
+    extrasPreset: { b: 2, lb: 4, w: 2, nb: 2 },
+  });
+  const ranjiInn2 = buildConsistentInnings({
+    innings: 2,
+    teamCode: 'MUM',
+    format: 'TEST',
+    totalRuns: 312,
+    wicketsFallen: 10,
+    oversStr: '91.1',
+    battingSquad: TEAM_SQUADS.MUM,
+    bowlingSquad: TEAM_SQUADS.DEL,
+    standoutBatters: [
+      { name: 'A. Rahane', runs: 98, balls: 146 },
+      { name: 'S. Dube', runs: 64, balls: 78, notOut: true },
+    ],
+    standoutBowlers: [
+      { name: 'H. Rana', overs: '24.1', runs: 72, wickets: 4 },
+    ],
+    extrasPreset: { b: 4, lb: 5, w: 1, nb: 2 },
+  });
+  const ranjiInn3 = buildConsistentInnings({
+    innings: 3,
+    teamCode: 'DEL',
+    format: 'TEST',
+    totalRuns: 218,
+    wicketsFallen: 10,
+    oversStr: '66.2',
+    battingSquad: TEAM_SQUADS.DEL,
+    bowlingSquad: TEAM_SQUADS.MUM,
+    standoutBatters: [
+      { name: 'R. Pant', runs: 54, balls: 67 },
+      { name: 'A. Badoni', runs: 46, balls: 79 },
+    ],
+    standoutBowlers: [
+      { name: 'S. Thakur', overs: '18.2', runs: 52, wickets: 4 },
+      { name: 'S. Mulani', overs: '20.0', runs: 58, wickets: 3 },
+    ],
+    extrasPreset: { b: 2, lb: 3, w: 1, nb: 2 },
+  });
+  const ranjiInn4 = buildConsistentInnings({
+    innings: 4,
+    teamCode: 'MUM',
+    format: 'TEST',
+    totalRuns: 194,
+    wicketsFallen: 3,
+    oversStr: '52.4',
+    battingSquad: TEAM_SQUADS.MUM,
+    bowlingSquad: TEAM_SQUADS.DEL,
+    standoutBatters: [
+      { name: 'Y. Jaiswal', runs: 52, balls: 68 },
+      { name: 'A. Rahane', runs: 64, balls: 92, notOut: true },
+      { name: 'S. Iyer', runs: 41, balls: 58, notOut: true },
+    ],
+    standoutBowlers: [
+      { name: 'H. Rana', overs: '14.4', runs: 51, wickets: 2 },
+    ],
+    extrasPreset: { b: 1, lb: 4, w: 1, nb: 1 },
+  });
+
   return [
     {
       matchId: 'demo',
@@ -187,7 +536,7 @@ function buildSeedMatches(now) {
       ],
       playerOfTheMatch: { name: '', summary: '', avatarUrl: '' },
       viewCount: 18420,
-      startTime: new Date(now),
+      startTime: makeRealisticMatchTime({ dayOffset: 0, istHour: 19, istMinute: 30, baseMs: now }),
       venue: 'M. A. Chidambaram Stadium, Chennai',
       inningsScores: [],
       squads: { home: TEAM_SQUADS.IND, away: TEAM_SQUADS.AUS },
@@ -247,85 +596,14 @@ function buildSeedMatches(now) {
         },
       },
       viewCount: 12640,
-      startTime: new Date(now - 6 * HOUR_MS),
+      startTime: makeRealisticMatchTime({ dayOffset: -1, istHour: 19, istMinute: 30, baseMs: now }),
       venue: 'Wankhede Stadium, Mumbai',
-      inningsScores: [
-        { innings: 1, team: 'MI', runs: 178, wickets: 7, overs: 20, balls: 0, declared: false },
-        { innings: 2, team: 'CSK', runs: 182, wickets: 5, overs: 19, balls: 2, declared: false },
-      ],
+      inningsScores: [makeInningsScore(miCskInn1), makeInningsScore(miCskInn2)],
       squads: {
-        home: TEAM_SQUADS.MI.map((p) =>
-          p.name === 'N. Dhir'
-            ? { ...p, isImpactPlayer: true }
-            : p.name === 'A. Madhwal'
-            ? { ...p, isSubbedOut: true }
-            : p
-        ),
-        away: TEAM_SQUADS.CSK.map((p) =>
-          p.name === 'S. Dube'
-            ? { ...p, isImpactPlayer: true }
-            : p.name === 'T. Deshpande'
-            ? { ...p, isSubbedOut: true }
-            : p
-        ),
+        home: miImpactSquad,
+        away: cskImpactSquad,
       },
-      scorecard: [
-        {
-          innings: 1,
-          team: 'MI',
-          batting: [
-            { name: 'R. Sharma', dismissal: 'c Dhoni b Chahar', runs: 44, balls: 29, fours: 5, sixes: 2, sr: 151.7 },
-            { name: 'I. Kishan', dismissal: 'b Pathirana', runs: 28, balls: 20, fours: 4, sixes: 1, sr: 140.0 },
-            { name: 'S. Yadav', dismissal: 'c Jadeja b Thakur', runs: 52, balls: 31, fours: 6, sixes: 2, sr: 167.7 },
-            { name: 'T. Varma', dismissal: 'c Gaikwad b Jadeja', runs: 21, balls: 18, fours: 2, sixes: 0, sr: 116.7 },
-            { name: 'H. Pandya', dismissal: 'not out', runs: 19, balls: 12, fours: 1, sixes: 1, sr: 158.3 },
-            { name: 'T. David', dismissal: 'b Pathirana', runs: 6, balls: 7, fours: 0, sixes: 0, sr: 85.7 },
-            { name: 'N. Dhir', dismissal: 'not out', runs: 0, balls: 3, fours: 0, sixes: 0, sr: 0, isImpactPlayer: true },
-          ],
-          bowling: [
-            { name: 'D. Chahar', overs: '4.0', maidens: 0, runs: 34, wickets: 1, econ: 8.5 },
-            { name: 'T. Deshpande', overs: '4.0', maidens: 0, runs: 41, wickets: 1, econ: 10.25, isSubbedOut: true },
-            { name: 'R. Jadeja', overs: '4.0', maidens: 0, runs: 29, wickets: 1, econ: 7.25 },
-            { name: 'M. Pathirana', overs: '4.0', maidens: 0, runs: 32, wickets: 3, econ: 8.0 },
-            { name: 'S. Thakur', overs: '4.0', maidens: 0, runs: 39, wickets: 1, econ: 9.75 },
-          ],
-          extras: { total: 8, detail: '(b 0, lb 3, w 4, nb 1)' },
-          fallOfWickets: [
-            { wicket: 1, score: 58, over: '6.2', batter: 'I. Kishan' },
-            { wicket: 2, score: 94, over: '10.4', batter: 'R. Sharma' },
-            { wicket: 3, score: 138, over: '15.1', batter: 'T. Varma' },
-            { wicket: 4, score: 156, over: '17.3', batter: 'S. Yadav' },
-          ],
-          yetToBat: ['J. Bumrah', 'G. Coetzee', 'P. Chawla'],
-        },
-        {
-          innings: 2,
-          team: 'CSK',
-          batting: [
-            { name: 'R. Gaikwad', dismissal: 'c Kishan b Bumrah', runs: 36, balls: 24, fours: 5, sixes: 1, sr: 150.0 },
-            { name: 'R. Ravindra', dismissal: 'lbw b Coetzee', runs: 22, balls: 17, fours: 3, sixes: 0, sr: 129.4 },
-            { name: 'S. Dube', dismissal: 'not out', runs: 66, balls: 35, fours: 4, sixes: 5, sr: 188.6, isImpactPlayer: true },
-            { name: 'D. Mitchell', dismissal: 'b Chawla', runs: 18, balls: 15, fours: 2, sixes: 0, sr: 120.0 },
-            { name: 'R. Jadeja', dismissal: 'c Pandya b Bumrah', runs: 15, balls: 14, fours: 1, sixes: 0, sr: 107.1 },
-            { name: 'MS Dhoni', dismissal: 'not out', runs: 16, balls: 7, fours: 1, sixes: 1, sr: 228.6 },
-          ],
-          bowling: [
-            { name: 'J. Bumrah', overs: '4.0', maidens: 0, runs: 24, wickets: 2, econ: 6.0 },
-            { name: 'G. Coetzee', overs: '4.0', maidens: 0, runs: 42, wickets: 1, econ: 10.5 },
-            { name: 'P. Chawla', overs: '4.0', maidens: 0, runs: 35, wickets: 1, econ: 8.75 },
-            { name: 'H. Pandya', overs: '4.0', maidens: 0, runs: 43, wickets: 1, econ: 10.75 },
-            { name: 'A. Madhwal', overs: '3.2', maidens: 0, runs: 35, wickets: 0, econ: 10.5, isSubbedOut: true },
-          ],
-          extras: { total: 9, detail: '(b 1, lb 2, w 6, nb 0)' },
-          fallOfWickets: [
-            { wicket: 1, score: 42, over: '4.5', batter: 'R. Ravindra' },
-            { wicket: 2, score: 78, over: '8.3', batter: 'R. Gaikwad' },
-            { wicket: 3, score: 118, over: '13.1', batter: 'D. Mitchell' },
-            { wicket: 4, score: 152, over: '16.5', batter: 'R. Jadeja' },
-          ],
-          yetToBat: ['A. Rahane', 'S. Thakur', 'D. Chahar', 'M. Pathirana'],
-        },
-      ],
+      scorecard: [miCskInn1, miCskInn2],
       lastSeq: 0,
       lastSixBalls: ['1', '4', '0', '2', '6', '1'],
     },
@@ -349,49 +627,11 @@ function buildSeedMatches(now) {
       toss: { winner: 'INDW', decision: 'Bowling' },
       playerOfTheMatch: { name: 'S. Mandhana', summary: '74* (49)', avatarUrl: '' },
       viewCount: 8450,
-      startTime: new Date(now - 12 * HOUR_MS),
+      startTime: makeRealisticMatchTime({ dayOffset: -1, istHour: 19, istMinute: 0, baseMs: now }),
       venue: 'M. A. Chidambaram Stadium, Chennai',
-      inningsScores: [
-        { innings: 1, team: 'SAW', runs: 157, wickets: 6, overs: 20, balls: 0, declared: false },
-        { innings: 2, team: 'INDW', runs: 161, wickets: 3, overs: 18, balls: 1, declared: false },
-      ],
+      inningsScores: [makeInningsScore(indwSawInn1), makeInningsScore(indwSawInn2)],
       squads: { home: TEAM_SQUADS.INDW, away: TEAM_SQUADS.SAW },
-      scorecard: [
-        {
-          innings: 1,
-          team: 'SAW',
-          batting: [
-            { name: 'L. Wolvaardt', dismissal: 'c Kaur b Sharma', runs: 54, balls: 42, fours: 7, sixes: 1, sr: 128.6 },
-            { name: 'T. Brits', dismissal: 'b Thakur', runs: 31, balls: 26, fours: 4, sixes: 0, sr: 119.2 },
-            { name: 'M. Kapp', dismissal: 'not out', runs: 39, balls: 27, fours: 4, sixes: 1, sr: 144.4 },
-            { name: 'C. Tryon', dismissal: 'not out', runs: 22, balls: 15, fours: 2, sixes: 1, sr: 146.7 },
-          ],
-          bowling: [
-            { name: 'D. Sharma', overs: '4.0', maidens: 0, runs: 26, wickets: 2, econ: 6.5 },
-            { name: 'R. Singh Thakur', overs: '4.0', maidens: 0, runs: 31, wickets: 2, econ: 7.75 },
-          ],
-          extras: { total: 11, detail: '(b 1, lb 2, w 7, nb 1)' },
-          fallOfWickets: [{ wicket: 1, score: 56, over: '6.4', batter: 'T. Brits' }],
-          yetToBat: ['S. Luus', 'N. de Klerk', 'S. Jafta'],
-        },
-        {
-          innings: 2,
-          team: 'INDW',
-          batting: [
-            { name: 'S. Mandhana', dismissal: 'not out', runs: 74, balls: 49, fours: 9, sixes: 2, sr: 151.0 },
-            { name: 'S. Verma', dismissal: 'b Kapp', runs: 29, balls: 19, fours: 4, sixes: 1, sr: 152.6 },
-            { name: 'J. Rodrigues', dismissal: 'c Brits b Mlaba', runs: 26, balls: 21, fours: 3, sixes: 0, sr: 123.8 },
-            { name: 'H. Kaur', dismissal: 'not out', runs: 24, balls: 20, fours: 2, sixes: 1, sr: 120.0 },
-          ],
-          bowling: [
-            { name: 'M. Kapp', overs: '4.0', maidens: 0, runs: 28, wickets: 1, econ: 7.0 },
-            { name: 'N. Mlaba', overs: '4.0', maidens: 0, runs: 33, wickets: 1, econ: 8.25 },
-          ],
-          extras: { total: 8, detail: '(b 0, lb 2, w 6, nb 0)' },
-          fallOfWickets: [{ wicket: 1, score: 48, over: '5.1', batter: 'S. Verma' }],
-          yetToBat: ['R. Ghosh', 'D. Sharma', 'P. Vastrakar'],
-        },
-      ],
+      scorecard: [indwSawInn1, indwSawInn2],
       lastSeq: 0,
       lastSixBalls: ['1', '4', '1', '0', '6', '4'],
     },
@@ -414,61 +654,11 @@ function buildSeedMatches(now) {
       resultSummary: 'IND won by 42 runs',
       playerOfTheMatch: { name: 'S. Gill', summary: '112 (101)', avatarUrl: '' },
       viewCount: 9840,
-      startTime: new Date(now - DAY_MS),
+      startTime: makeRealisticMatchTime({ dayOffset: -44, istHour: 13, istMinute: 30, baseMs: now }),
       venue: 'Narendra Modi Stadium, Ahmedabad',
-      inningsScores: [
-        { innings: 1, team: 'IND', runs: 314, wickets: 6, overs: 50, balls: 0, declared: false },
-        { innings: 2, team: 'ENG', runs: 272, wickets: 10, overs: 47, balls: 4, declared: false },
-      ],
+      inningsScores: [makeInningsScore(indEngInn1), makeInningsScore(indEngInn2)],
       squads: { home: TEAM_SQUADS.IND, away: TEAM_SQUADS.ENG },
-      scorecard: [
-        {
-          innings: 1,
-          team: 'IND',
-          batting: [
-            { name: 'R. Sharma', dismissal: 'c Salt b Archer', runs: 46, balls: 41, fours: 6, sixes: 2, sr: 112.2 },
-            { name: 'S. Gill', dismissal: 'c Root b Rashid', runs: 112, balls: 101, fours: 12, sixes: 2, sr: 110.9 },
-            { name: 'V. Kohli', dismissal: 'b Wood', runs: 64, balls: 70, fours: 5, sixes: 1, sr: 91.4 },
-            { name: 'R. Pant', dismissal: 'c Buttler b Rashid', runs: 41, balls: 34, fours: 4, sixes: 1, sr: 120.6 },
-            { name: 'H. Pandya', dismissal: 'not out', runs: 33, balls: 24, fours: 2, sixes: 2, sr: 137.5 },
-          ],
-          bowling: [
-            { name: 'J. Archer', overs: '10.0', maidens: 1, runs: 58, wickets: 2, econ: 5.8 },
-            { name: 'M. Wood', overs: '10.0', maidens: 0, runs: 67, wickets: 1, econ: 6.7 },
-            { name: 'A. Rashid', overs: '10.0', maidens: 0, runs: 54, wickets: 2, econ: 5.4 },
-            { name: 'G. Atkinson', overs: '10.0', maidens: 0, runs: 64, wickets: 1, econ: 6.4 },
-          ],
-          extras: { total: 18, detail: '(b 2, lb 5, w 10, nb 1)' },
-          fallOfWickets: [
-            { wicket: 1, score: 78, over: '12.4', batter: 'R. Sharma' },
-            { wicket: 2, score: 192, over: '32.1', batter: 'V. Kohli' },
-            { wicket: 3, score: 246, over: '41.3', batter: 'S. Gill' },
-          ],
-        },
-        {
-          innings: 2,
-          team: 'ENG',
-          batting: [
-            { name: 'P. Salt', dismissal: 'b Bumrah', runs: 38, balls: 29, fours: 5, sixes: 1, sr: 131.0 },
-            { name: 'B. Duckett', dismissal: 'c Pant b Bumrah', runs: 24, balls: 28, fours: 3, sixes: 0, sr: 85.7 },
-            { name: 'J. Root', dismissal: 'lbw b Yadav', runs: 78, balls: 89, fours: 7, sixes: 0, sr: 87.6 },
-            { name: 'H. Brook', dismissal: 'c Kohli b Patel', runs: 49, balls: 46, fours: 4, sixes: 2, sr: 106.5 },
-            { name: 'J. Buttler', dismissal: 'b Yadav', runs: 36, balls: 34, fours: 3, sixes: 1, sr: 105.9 },
-          ],
-          bowling: [
-            { name: 'J. Bumrah', overs: '9.4', maidens: 1, runs: 41, wickets: 3, econ: 4.24 },
-            { name: 'A. Singh', overs: '9.0', maidens: 0, runs: 59, wickets: 2, econ: 6.56 },
-            { name: 'K. Yadav', overs: '10.0', maidens: 0, runs: 52, wickets: 3, econ: 5.2 },
-            { name: 'A. Patel', overs: '10.0', maidens: 0, runs: 48, wickets: 2, econ: 4.8 },
-          ],
-          extras: { total: 14, detail: '(b 0, lb 4, w 9, nb 1)' },
-          fallOfWickets: [
-            { wicket: 1, score: 54, over: '8.2', batter: 'P. Salt' },
-            { wicket: 2, score: 71, over: '11.5', batter: 'B. Duckett' },
-            { wicket: 3, score: 164, over: '27.4', batter: 'H. Brook' },
-          ],
-        },
-      ],
+      scorecard: [indEngInn1, indEngInn2],
       lastSeq: 0,
       lastSixBalls: ['0', '1', 'W', '4', '0', 'W'],
     },
@@ -490,76 +680,16 @@ function buildSeedMatches(now) {
       resultSummary: 'IND won by 6 wickets',
       playerOfTheMatch: { name: 'J. Bumrah', summary: '8/104 Match Figures', avatarUrl: '' },
       viewCount: 15210,
-      startTime: new Date(now - 3 * DAY_MS),
+      startTime: makeRealisticMatchTime({ dayOffset: -23, istHour: 5, istMinute: 0, baseMs: now }),
       venue: 'Melbourne Cricket Ground, Melbourne',
       inningsScores: [
-        { innings: 1, team: 'AUS', runs: 342, wickets: 10, overs: 104, balls: 2, declared: false },
-        { innings: 2, team: 'IND', runs: 389, wickets: 10, overs: 118, balls: 5, declared: false },
-        { innings: 3, team: 'AUS', runs: 291, wickets: 10, overs: 88, balls: 1, declared: false },
-        { innings: 4, team: 'IND', runs: 248, wickets: 4, overs: 68, balls: 3, declared: false },
+        makeInningsScore(bgtInn1),
+        makeInningsScore(bgtInn2),
+        makeInningsScore(bgtInn3),
+        makeInningsScore(bgtInn4),
       ],
       squads: { home: TEAM_SQUADS.IND, away: TEAM_SQUADS.AUS },
-      scorecard: [
-        {
-          innings: 1,
-          team: 'AUS',
-          batting: [
-            { name: 'T. Head', dismissal: 'b Bumrah', runs: 88, balls: 112, fours: 11, sixes: 1, sr: 78.6 },
-            { name: 'S. Smith', dismissal: 'c Pant b Jadeja', runs: 104, balls: 185, fours: 12, sixes: 0, sr: 56.2 },
-            { name: 'M. Marsh', dismissal: 'lbw b Bumrah', runs: 47, balls: 74, fours: 6, sixes: 1, sr: 63.5 },
-          ],
-          bowling: [
-            { name: 'J. Bumrah', overs: '26.2', maidens: 6, runs: 62, wickets: 5, econ: 2.35 },
-            { name: 'R. Jadeja', overs: '28.0', maidens: 5, runs: 79, wickets: 3, econ: 2.82 },
-          ],
-          extras: { total: 14, detail: '(b 4, lb 6, w 2, nb 2)' },
-          fallOfWickets: [{ wicket: 1, score: 132, over: '34.2', batter: 'T. Head' }],
-        },
-        {
-          innings: 2,
-          team: 'IND',
-          batting: [
-            { name: 'S. Gill', dismissal: 'c Inglis b Cummins', runs: 92, balls: 158, fours: 10, sixes: 0, sr: 58.2 },
-            { name: 'V. Kohli', dismissal: 'b Starc', runs: 118, balls: 204, fours: 13, sixes: 0, sr: 57.8 },
-            { name: 'R. Pant', dismissal: 'c Smith b Zampa', runs: 64, balls: 71, fours: 7, sixes: 2, sr: 90.1 },
-          ],
-          bowling: [
-            { name: 'P. Cummins', overs: '29.0', maidens: 7, runs: 84, wickets: 4, econ: 2.9 },
-            { name: 'M. Starc', overs: '27.5', maidens: 4, runs: 96, wickets: 3, econ: 3.45 },
-          ],
-          extras: { total: 19, detail: '(b 6, lb 8, w 1, nb 4)' },
-          fallOfWickets: [{ wicket: 1, score: 156, over: '46.1', batter: 'S. Gill' }],
-        },
-        {
-          innings: 3,
-          team: 'AUS',
-          batting: [
-            { name: 'T. Head', dismissal: 'c Gill b Bumrah', runs: 76, balls: 94, fours: 9, sixes: 1, sr: 80.9 },
-            { name: 'S. Smith', dismissal: 'b Jadeja', runs: 58, balls: 116, fours: 6, sixes: 0, sr: 50.0 },
-          ],
-          bowling: [
-            { name: 'J. Bumrah', overs: '21.1', maidens: 5, runs: 42, wickets: 3, econ: 1.98 },
-            { name: 'R. Jadeja', overs: '24.0', maidens: 4, runs: 68, wickets: 4, econ: 2.83 },
-          ],
-          extras: { total: 11, detail: '(b 2, lb 5, w 1, nb 3)' },
-          fallOfWickets: [{ wicket: 1, score: 108, over: '28.4', batter: 'T. Head' }],
-        },
-        {
-          innings: 4,
-          team: 'IND',
-          batting: [
-            { name: 'R. Sharma', dismissal: 'c Smith b Cummins', runs: 48, balls: 82, fours: 6, sixes: 0, sr: 58.5 },
-            { name: 'S. Gill', dismissal: 'not out', runs: 84, balls: 141, fours: 9, sixes: 0, sr: 59.6 },
-            { name: 'R. Pant', dismissal: 'not out', runs: 56, balls: 58, fours: 6, sixes: 2, sr: 96.6 },
-          ],
-          bowling: [
-            { name: 'P. Cummins', overs: '19.0', maidens: 3, runs: 62, wickets: 2, econ: 3.26 },
-            { name: 'M. Starc', overs: '16.3', maidens: 2, runs: 69, wickets: 2, econ: 4.18 },
-          ],
-          extras: { total: 12, detail: '(b 3, lb 6, w 1, nb 2)' },
-          fallOfWickets: [{ wicket: 1, score: 94, over: '26.2', batter: 'R. Sharma' }],
-        },
-      ],
+      scorecard: [bgtInn1, bgtInn2, bgtInn3, bgtInn4],
       lastSeq: 0,
       lastSixBalls: ['0', '0', '1', '0', '4', '4'],
     },
@@ -580,7 +710,13 @@ function buildSeedMatches(now) {
       target: null,
       resultSummary: '',
       viewCount: 5410,
-      startTime: new Date(now + 2 * HOUR_MS),
+      startTime: makeRealisticMatchTime({
+        dayOffset: 9,
+        istHour: 19,
+        istMinute: 30,
+        baseMs: now,
+        ensureFuture: true,
+      }),
       venue: 'M. Chinnaswamy Stadium, Bengaluru',
       inningsScores: [],
       squads: { home: TEAM_SQUADS.IND, away: TEAM_SQUADS.SA },
@@ -591,7 +727,7 @@ function buildSeedMatches(now) {
     {
       matchId: 'upcoming-odi-1',
       title: 'AUS vs NZ — 1st ODI',
-      series: 'New Zealand Tour of Australia, 2026',
+      series: 'New Zealand Tour of Australia, 2027',
       teams: { home: 'AUS', away: 'NZ' },
       format: 'ODI',
       oversLimit: 50,
@@ -605,7 +741,13 @@ function buildSeedMatches(now) {
       target: null,
       resultSummary: '',
       viewCount: 3820,
-      startTime: new Date(now + DAY_MS),
+      startTime: makeRealisticMatchTime({
+        dayOffset: 3,
+        istHour: 9,
+        istMinute: 0,
+        baseMs: now,
+        ensureFuture: true,
+      }),
       venue: 'Sydney Cricket Ground, Sydney',
       inningsScores: [],
       squads: { home: TEAM_SQUADS.AUS, away: TEAM_SQUADS.NZ },
@@ -630,7 +772,13 @@ function buildSeedMatches(now) {
       target: null,
       resultSummary: '',
       viewCount: 7190,
-      startTime: new Date(now + 3 * DAY_MS),
+      startTime: makeRealisticMatchTime({
+        dayOffset: 16,
+        istHour: 15,
+        istMinute: 30,
+        baseMs: now,
+        ensureFuture: true,
+      }),
       venue: "Lord's Cricket Ground, London",
       inningsScores: [],
       squads: { home: TEAM_SQUADS.ENG, away: TEAM_SQUADS.IND },
@@ -656,7 +804,13 @@ function buildSeedMatches(now) {
       target: null,
       resultSummary: '',
       viewCount: 6430,
-      startTime: new Date(now + 5 * DAY_MS),
+      startTime: makeRealisticMatchTime({
+        dayOffset: 5,
+        istHour: 19,
+        istMinute: 30,
+        baseMs: now,
+        ensureFuture: true,
+      }),
       venue: 'Eden Gardens, Kolkata',
       inningsScores: [],
       squads: { home: TEAM_SQUADS.RCB, away: TEAM_SQUADS.KKR },
@@ -684,46 +838,16 @@ function buildSeedMatches(now) {
       toss: { winner: 'DEL', decision: 'Batting' },
       playerOfTheMatch: { name: 'A. Rahane', summary: '98 & 64*', avatarUrl: '' },
       viewCount: 4120,
-      startTime: new Date(now - 2 * DAY_MS),
+      startTime: makeRealisticMatchTime({ dayOffset: -8, istHour: 9, istMinute: 30, baseMs: now }),
       venue: 'Wankhede Stadium, Mumbai',
       inningsScores: [
-        { innings: 1, team: 'DEL', runs: 284, wickets: 10, overs: 82, balls: 3, declared: false },
-        { innings: 2, team: 'MUM', runs: 312, wickets: 10, overs: 91, balls: 1, declared: false },
-        { innings: 3, team: 'DEL', runs: 218, wickets: 10, overs: 66, balls: 2, declared: false },
-        { innings: 4, team: 'MUM', runs: 194, wickets: 3, overs: 52, balls: 4, declared: false },
+        makeInningsScore(ranjiInn1),
+        makeInningsScore(ranjiInn2),
+        makeInningsScore(ranjiInn3),
+        makeInningsScore(ranjiInn4),
       ],
-      squads: { home: TEAM_SQUADS.MI.slice(0, 11), away: TEAM_SQUADS.CSK.slice(0, 11) },
-      scorecard: [
-        {
-          innings: 1,
-          team: 'DEL',
-          batting: [
-            { name: 'R. Pant', dismissal: 'b Thakur', runs: 68, balls: 82, fours: 9, sixes: 1, sr: 82.9 },
-            { name: 'H. Rana', dismissal: 'not out', runs: 41, balls: 55, fours: 5, sixes: 1, sr: 74.5 },
-          ],
-          bowling: [
-            { name: 'S. Thakur', overs: '22.3', maidens: 4, runs: 64, wickets: 4, econ: 2.84 },
-            { name: 'T. Deshpande', overs: '19.0', maidens: 3, runs: 58, wickets: 3, econ: 3.05 },
-          ],
-          extras: { total: 10, detail: '(b 2, lb 4, w 2, nb 2)' },
-          fallOfWickets: [{ wicket: 1, score: 112, over: '32.4', batter: 'R. Pant' }],
-          yetToBat: [],
-        },
-        {
-          innings: 2,
-          team: 'MUM',
-          batting: [
-            { name: 'A. Rahane', dismissal: 'c Pant b Rana', runs: 98, balls: 146, fours: 12, sixes: 1, sr: 67.1, isCaptain: true },
-            { name: 'S. Dube', dismissal: 'not out', runs: 64, balls: 78, fours: 7, sixes: 2, sr: 82.1 },
-          ],
-          bowling: [
-            { name: 'H. Rana', overs: '24.1', maidens: 4, runs: 72, wickets: 4, econ: 2.98 },
-          ],
-          extras: { total: 12, detail: '(b 4, lb 5, w 1, nb 2)' },
-          fallOfWickets: [{ wicket: 1, score: 184, over: '52.0', batter: 'A. Rahane' }],
-          yetToBat: [],
-        },
-      ],
+      squads: { home: TEAM_SQUADS.MUM, away: TEAM_SQUADS.DEL },
+      scorecard: [ranjiInn1, ranjiInn2, ranjiInn3, ranjiInn4],
       lastSeq: 0,
       lastSixBalls: ['0', '1', '4', '0', '1', '4'],
     },
@@ -788,16 +912,39 @@ export async function ensureDemoMatch() {
       existing.preview = seed.preview || existing.preview;
       dirty = true;
     }
-    if (seed.status === 'completed' && !existing.scorecard?.length) {
-      existing.scorecard = seed.scorecard;
-      existing.playerOfTheMatch = seed.playerOfTheMatch;
-      dirty = true;
+    if (seed.status === 'completed') {
+      const check = validateCompletedMatchIntegrity([existing.toObject()]);
+      if (!check.ok || !existing.scorecard?.length) {
+        existing.squads = seed.squads;
+        existing.inningsScores = seed.inningsScores;
+        existing.scorecard = seed.scorecard;
+        existing.score = seed.score;
+        existing.target = seed.target;
+        existing.resultSummary = seed.resultSummary;
+        existing.playerOfTheMatch = seed.playerOfTheMatch;
+        dirty = true;
+      }
     }
     if (seed.matchId === 'demo' && (!existing.format || existing.oversLimit === undefined)) {
       existing.format = 'T20';
       existing.oversLimit = 20;
       existing.totalInnings = 2;
       dirty = true;
+    }
+    if (!hasAllowedStartMinute(existing.startTime)) {
+      existing.startTime = seed.startTime;
+      dirty = true;
+    }
+    if (existing.series !== seed.series) {
+      existing.series = seed.series;
+      dirty = true;
+    }
+    if (seed.matchId !== 'demo') {
+      const existingTime = existing.startTime ? new Date(existing.startTime).getTime() : 0;
+      if (Math.abs(existingTime - seed.startTime.getTime()) > 12 * HOUR_MS) {
+        existing.startTime = seed.startTime;
+        dirty = true;
+      }
     }
     if (seed.status === 'upcoming') {
       const currentStart = existing.startTime ? new Date(existing.startTime).getTime() : 0;

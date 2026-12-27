@@ -13,6 +13,8 @@ export function BallFeedItem({ ball, isHighlighted, showOverDivider = false }) {
     );
   }
 
+  const isExtra = ball.outcome === 'WD' || ball.outcome === 'NB';
+
   return (
     <div className="space-y-2">
       {showOverDivider && (
@@ -27,7 +29,6 @@ export function BallFeedItem({ ball, isHighlighted, showOverDivider = false }) {
 
       <article
         data-seq={ball.seq}
-        title={`Delivery seq #${ball.seq}`}
         className={`rounded-lg border px-3.5 py-3 transition-colors duration-500 ${
           isHighlighted
             ? 'bg-emerald-50/80 border-[#009270] shadow-sm'
@@ -35,9 +36,14 @@ export function BallFeedItem({ ball, isHighlighted, showOverDivider = false }) {
         }`}
       >
         <div className="flex items-start gap-3">
-          <div className="flex flex-col items-center gap-1 shrink-0 pt-0.5">
-            <span className="text-xs font-bold text-gray-700 font-mono tabular-nums">
+          <div className="flex flex-col items-center gap-1 shrink-0 pt-0.5 min-w-[2.5rem]">
+            <span className="text-xs font-bold text-gray-700 font-mono tabular-nums whitespace-nowrap">
               {ball.over}.{ball.ballInOver}
+              {isExtra && (
+                <span className="ml-0.5 text-[10px] font-extrabold text-amber-700">
+                  ({ball.outcome})
+                </span>
+              )}
             </span>
             <span
               className={`inline-flex h-7 min-w-7 px-1.5 items-center justify-center rounded-full text-xs font-bold ${getOutcomeBadgeClass(
@@ -49,17 +55,9 @@ export function BallFeedItem({ ball, isHighlighted, showOverDivider = false }) {
           </div>
 
           <div className="min-w-0 flex-1 space-y-1">
-            <div className="flex items-center justify-between gap-2">
-              <p className="text-xs font-semibold text-gray-800 truncate">
-                {ball.bowler} to {ball.batter}
-              </p>
-              <span
-                className="text-[10px] font-mono text-gray-400 shrink-0 tabular-nums"
-                title={`Sequence #${ball.seq}`}
-              >
-                seq #{ball.seq}
-              </span>
-            </div>
+            <p className="text-xs font-semibold text-gray-800 truncate">
+              {ball.bowler} to {ball.batter}
+            </p>
             {ball.aiNote && (
               <p className="text-[11px] font-semibold text-[#007358] bg-emerald-50/70 border border-emerald-100 rounded px-2 py-0.5">
                 AI Note: {ball.aiNote}

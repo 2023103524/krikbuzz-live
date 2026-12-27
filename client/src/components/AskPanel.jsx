@@ -59,7 +59,7 @@ export function AskPanel({ matchId }) {
           id: `${Date.now()}-${prev.length}`,
           question: data.question,
           answer: data.answer,
-          contextBallCount: data.contextBallCount,
+          contextBallCount: data.groundedDeliveries ?? data.contextBallCount ?? 0,
           lastSeq: data.lastSeq,
         },
         ...prev,

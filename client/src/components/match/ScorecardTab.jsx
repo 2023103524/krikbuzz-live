@@ -23,6 +23,10 @@ export function ScorecardTab({ match, lastSeq, onPlayerClick }) {
   const [selectedInnings, setSelectedInnings] = useState(1);
 
   useEffect(() => {
+    setSelectedInnings(1);
+  }, [match.matchId]);
+
+  useEffect(() => {
     let cancelled = false;
     async function loadScorecard() {
       try {
@@ -67,6 +71,14 @@ export function ScorecardTab({ match, lastSeq, onPlayerClick }) {
   const activeInnings =
     inningsList.find((i) => i.innings === selectedInnings) || inningsList[0];
 
+  const teamInningsCount = {};
+  const inningsLabels = new Map();
+  for (const inn of inningsList) {
+    const code = inn.shortName || inn.team;
+    teamInningsCount[code] = (teamInningsCount[code] || 0) + 1;
+    inningsLabels.set(inn.innings, `${code} ${getOrdinal(teamInningsCount[code])} Inn`);
+  }
+
   return (
     <div className="p-3 sm:p-4 space-y-3">
       {resultSummary && (
@@ -88,7 +100,7 @@ export function ScorecardTab({ match, lastSeq, onPlayerClick }) {
                   : 'bg-[#e1ece8] text-gray-800 hover:bg-[#d3e4de]'
               }`}
             >
-              {inn.shortName || inn.team} ({getOrdinal(inn.innings)} Inn)
+              {inningsLabels.get(inn.innings) || `${inn.shortName || inn.team} (${getOrdinal(inn.innings)} Inn)`}
             </button>
           );
         })}

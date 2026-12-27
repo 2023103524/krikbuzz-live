@@ -20,9 +20,12 @@ import { BallFeed } from '../BallFeed.jsx';
 import { PredictionsPanel } from '../PredictionsPanel.jsx';
 import { ChatPanel } from '../ChatPanel.jsx';
 import { AskPanel } from '../AskPanel.jsx';
+import { LeaderboardPanel } from '../LeaderboardPanel.jsx';
 import { InningsSummaryCard } from '../InningsSummaryCard.jsx';
 import { PlayerAvatar } from '../player/PlayerAvatar.jsx';
 import { TeamFlag, getFullTeamName } from '../common/TeamFlag.jsx';
+import { ChevronRightIcon } from '../common/ChevronRightIcon.jsx';
+import { RecentBallsStrip } from '../common/RecentBallsStrip.jsx';
 
 function calculateCrr(score) {
   const totalOvers = (score?.overs || 0) + (score?.balls || 0) / 6;
@@ -374,25 +377,20 @@ export function MatchDetailPage({
                   </div>
                 )}
 
-                {isDemo && Array.isArray(match.lastSixBalls) && (
+                {isDemo &&
+                  ((Array.isArray(balls) && balls.some((b) => !b?.isDivider)) ||
+                    (Array.isArray(match.lastSixBalls) && match.lastSixBalls.length > 0)) && (
                   <div className="pt-2.5 border-t border-gray-200 flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-1.5 overflow-x-auto">
-                      <span className="text-[10px] font-bold uppercase text-gray-400 mr-1">
-                        Last 6
-                      </span>
-                      {match.lastSixBalls.map((o, idx) => (
-                        <span
-                          key={`${idx}-${o}`}
-                          className={`inline-flex h-6 min-w-6 px-1 items-center justify-center rounded-full text-[11px] font-bold ${getOutcomeBadgeClass(
-                            o
-                          )}`}
-                        >
-                          {o}
-                        </span>
-                      ))}
+                    <div className="min-w-0 flex-1">
+                      <RecentBallsStrip
+                        balls={balls}
+                        match={match}
+                        maxBalls={8}
+                        label="Recent"
+                      />
                     </div>
                     <span
-                      className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${getFormatBadgeClass(
+                      className={`px-2 py-0.5 rounded-full text-[10px] font-bold border shrink-0 ${getFormatBadgeClass(
                         match.format
                       )}`}
                     >
@@ -642,9 +640,10 @@ export function MatchDetailPage({
                   <button
                     type="button"
                     onClick={() => onNavigateSection('videos')}
-                    className="text-[11px] font-bold text-[#009270] hover:underline"
+                    className="inline-flex items-center gap-0.5 leading-none text-[11px] font-bold text-[#009270] hover:underline"
                   >
-                    VIEW ALL &gt;
+                    <span>VIEW ALL</span>
+                    <ChevronRightIcon className="w-3.5 h-3.5 shrink-0" />
                   </button>
                 </div>
                 <div className="flex gap-2.5 overflow-x-auto no-scrollbar pb-1">
@@ -708,56 +707,103 @@ export function MatchDetailPage({
 
               {isDemo && (
                 <div className="pt-3 border-t border-gray-200 space-y-3">
-                  <div className="grid grid-cols-4 rounded-lg bg-gray-100 p-1 gap-1">
-                    {[
+                  {(() => {
+                    const liveTabs = [
                       { id: 'feed', label: 'Ball Feed' },
                       { id: 'predictions', label: 'Predictions' },
+                      { id: 'leaderboard', label: 'Leaderboard' },
                       { id: 'chat', label: 'Fan Chat' },
                       { id: 'ai', label: 'Ask AI' },
-                    ].map((sub) => (
-                      <button
-                        key={sub.id}
-                        type="button"
-                        onClick={() => setLiveInteractiveMode(sub.id)}
-                        className={`min-h-[44px] sm:min-h-0 rounded-md py-1.5 px-1 text-[11px] sm:text-xs font-bold whitespace-nowrap transition ${
-                          liveInteractiveMode === sub.id
-                            ? 'bg-white text-[#009270] shadow-sm'
-                            : 'text-gray-600 hover:text-gray-900'
-                        }`}
+                    ];
+                    return (
+                      <div
+                        role="tablist"
+                        aria-label="Live Centre Interactive Tabs"
+                        className="flex overflow-x-auto no-scrollbar sm:grid sm:grid-cols-5 rounded-lg bg-gray-100 p-1 gap-1"
+                        onKeyDown={(e) => {
+                          const idx = liveTabs.findIndex((t) => t.id === liveInteractiveMode);
+                          if (idx < 0) return;
+                          if (e.key === 'ArrowRight') {
+                            e.preventDefault();
+                            setLiveInteractiveMode(liveTabs[(idx + 1) % liveTabs.length].id);
+                          } else if (e.key === 'ArrowLeft') {
+                            e.preventDefault();
+                            setLiveInteractiveMode(
+                              liveTabs[(idx - 1 + liveTabs.length) % liveTabs.length].id
+                            );
+                          } else if (e.key === 'Home') {
+                            e.preventDefault();
+                            setLiveInteractiveMode(liveTabs[0].id);
+                          } else if (e.key === 'End') {
+                            e.preventDefault();
+                            setLiveInteractiveMode(liveTabs[liveTabs.length - 1].id);
+                          }
+                        }}
                       >
-                        {sub.label}
-                      </button>
-                    ))}
-                  </div>
+                        {liveTabs.map((sub) => (
+                          <button
+                            key={sub.id}
+                            id={`live-tab-${sub.id}`}
+                            type="button"
+                            role="tab"
+                            aria-selected={liveInteractiveMode === sub.id}
+                            aria-controls={`live-panel-${sub.id}`}
+                            onClick={() => setLiveInteractiveMode(sub.id)}
+                            className={`min-h-[44px] sm:min-h-0 shrink-0 px-3 sm:px-1 rounded-md py-1.5 text-[11px] sm:text-xs font-bold whitespace-nowrap transition ${
+                              liveInteractiveMode === sub.id
+                                ? 'bg-white text-[#009270] shadow-sm'
+                                : 'text-gray-600 hover:text-gray-900'
+                            }`}
+                          >
+                            {sub.label}
+                          </button>
+                        ))}
+                      </div>
+                    );
+                  })()}
 
-                  {liveInteractiveMode === 'feed' && (
-                    <BallFeed
-                      balls={balls}
-                      isLoading={isLoadingBalls}
-                      lastUpdated={lastUpdated}
-                    />
-                  )}
-                  {liveInteractiveMode === 'predictions' && (
-                    <PredictionsPanel
-                      matchId={match.matchId}
-                      match={match}
-                      balls={balls}
-                      lastSeq={lastSeq}
-                      leaderboard={leaderboard}
-                      onLeaderboardLoaded={setLeaderboard}
-                      lastPredictionEvent={lastPredictionEvent}
-                      onOpenAuth={onOpenAuth}
-                    />
-                  )}
-                  {liveInteractiveMode === 'chat' && (
-                    <ChatPanel
-                      matchId={match.matchId}
-                      chatMessages={chatMessages}
-                      onHydrateChat={hydrateChatMessages}
-                      onOpenAuth={onOpenAuth}
-                    />
-                  )}
-                  {liveInteractiveMode === 'ai' && <AskPanel matchId={match.matchId} />}
+                  <div
+                    id={`live-panel-${liveInteractiveMode}`}
+                    role="tabpanel"
+                    aria-labelledby={`live-tab-${liveInteractiveMode}`}
+                  >
+                    {liveInteractiveMode === 'feed' && (
+                      <BallFeed
+                        balls={balls}
+                        isLoading={isLoadingBalls}
+                        lastUpdated={lastUpdated}
+                      />
+                    )}
+                    {liveInteractiveMode === 'predictions' && (
+                      <PredictionsPanel
+                        matchId={match.matchId}
+                        match={match}
+                        balls={balls}
+                        lastSeq={lastSeq}
+                        leaderboard={leaderboard}
+                        onLeaderboardLoaded={setLeaderboard}
+                        lastPredictionEvent={lastPredictionEvent}
+                        onOpenAuth={onOpenAuth}
+                      />
+                    )}
+                    {liveInteractiveMode === 'leaderboard' && (
+                      <LeaderboardPanel
+                        matchId={match.matchId}
+                        leaderboard={leaderboard}
+                        onLeaderboardLoaded={setLeaderboard}
+                        userId={user?.id || null}
+                      />
+                    )}
+                    {liveInteractiveMode === 'chat' && (
+                      <ChatPanel
+                        matchId={match.matchId}
+                        chatMessages={chatMessages}
+                        onHydrateChat={hydrateChatMessages}
+                        onOpenAuth={onOpenAuth}
+                      />
+                    )}
+                    {liveInteractiveMode === 'ai' && <AskPanel matchId={match.matchId} />}
+                  </div>
                 </div>
               )}
             </div>

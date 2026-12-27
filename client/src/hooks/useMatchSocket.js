@@ -27,11 +27,41 @@ function writeOfflineSnapshot(matchId, matchObj, ballsList) {
       JSON.stringify({
         match: matchObj,
         balls: Array.isArray(ballsList) ? ballsList.slice(0, 25) : [],
+        runId: matchObj.runId || '',
         savedAt: Date.now(),
       })
     );
   } catch {
     // Ignore storage quota errors
+  }
+}
+
+function clearOfflineSnapshot(matchId) {
+  try {
+    localStorage.removeItem(getSnapshotStorageKey(matchId));
+    sessionStorage.removeItem(getSnapshotStorageKey(matchId));
+  } catch {
+    // Ignore storage access errors
+  }
+  if (typeof caches !== 'undefined') {
+    caches
+      .keys()
+      .then((keys) =>
+        Promise.all(
+          keys.map((key) =>
+            caches
+              .open(key)
+              .then((cache) =>
+                Promise.all([
+                  cache.delete(`/api/matches/${matchId}`),
+                  cache.delete(`/api/matches/${matchId}/balls?limit=30`),
+                ])
+              )
+              .catch(() => {})
+          )
+        )
+      )
+      .catch(() => {});
   }
 }
 
@@ -92,6 +122,7 @@ export function useMatchSocket(matchId) {
   const [wicketToast, setWicketToast] = useState('');
 
   const lastSeqRef = useRef(0);
+  const runIdRef = useRef(readOfflineSnapshot(matchId)?.match?.runId || '');
   const matchRef = useRef(match);
   const ballsRef = useRef(balls);
   const wicketAlertsRef = useRef(wicketAlertsEnabled);
@@ -178,6 +209,42 @@ export function useMatchSocket(matchId) {
     }
   }, []);
 
+  const applyRunReset = useCallback(
+    (nextMatch = null, resetSeq = 0, nextRunId = '') => {
+      clearOfflineSnapshot(matchId);
+      const resolvedRunId = nextRunId || nextMatch?.runId || '';
+      if (resolvedRunId) {
+        runIdRef.current = resolvedRunId;
+      }
+      lastWicketNotifiedSeqRef.current = 0;
+      ballsRef.current = [];
+      setBalls([]);
+      updateLastSeq(resetSeq, true);
+      if (nextMatch) {
+        setMatch({ ...nextMatch, lastSeq: resetSeq });
+      }
+    },
+    [matchId, updateLastSeq]
+  );
+
+  const isRunMismatch = useCallback((incomingMatch, incomingBalls = [], incomingRunId = '') => {
+    const targetRunId =
+      incomingRunId || incomingMatch?.runId || incomingBalls?.[0]?.runId || '';
+    if (targetRunId && runIdRef.current && targetRunId !== runIdRef.current) {
+      return true;
+    }
+    const maxIncomingBallSeq =
+      Array.isArray(incomingBalls) && incomingBalls.length > 0
+        ? Math.max(...incomingBalls.map((b) => (typeof b?.seq === 'number' ? b.seq : 0)))
+        : null;
+    const targetSeq =
+      typeof incomingMatch?.lastSeq === 'number' ? incomingMatch.lastSeq : maxIncomingBallSeq;
+    if (targetSeq !== null && targetSeq < lastSeqRef.current) {
+      return true;
+    }
+    return false;
+  }, []);
+
   const clearReconnectTimer = useCallback(() => {
     if (reconnectTimerRef.current) {
       clearTimeout(reconnectTimerRef.current);
@@ -230,6 +297,7 @@ export function useMatchSocket(matchId) {
           type: 'subscribe',
           matchId,
           lastSeq: lastSeqRef.current,
+          runId: runIdRef.current || undefined,
         })
       );
     };
@@ -246,49 +314,26 @@ export function useMatchSocket(matchId) {
         return;
       }
 
-      if (payload.type === 'snapshot') {
-        if (payload.match) {
-          setMatch(payload.match);
-        }
-        if (typeof payload.lastSeq === 'number') {
-          updateLastSeq(payload.lastSeq);
-        }
-      } else if (payload.type === 'catchup') {
-        if (payload.match) {
-          setMatch(payload.match);
-        }
-        if (Array.isArray(payload.balls) && payload.balls.length > 0) {
-          setBalls((prev) => mergeBalls(prev, payload.balls));
-          setLastUpdated(Date.now());
-        }
-        if (typeof payload.lastSeq === 'number') {
-          updateLastSeq(payload.lastSeq);
-        }
-      } else if (payload.type === 'ball') {
-        if (payload.match) {
-          setMatch(payload.match);
-        }
-        if (payload.ball) {
-          setBalls((prev) => mergeBalls(prev, [payload.ball]));
-          updateLastSeq(payload.ball.seq);
-          setLastUpdated(Date.now());
-          if (!payload.replayed) {
-            notifyWicketIfEnabled(payload.match, payload.ball);
-          }
-        }
-        if (typeof payload.lastSeq === 'number') {
-          updateLastSeq(payload.lastSeq);
-        }
-      } else if (payload.type === 'match_reset') {
+      if (payload.type === 'reset' || payload.type === 'match_reset') {
         const resetSeq = typeof payload.seq === 'number' ? payload.seq : 0;
         const resetScore = payload.score || { runs: 0, wickets: 0, overs: 0, balls: 0 };
         const resetInnings = payload.currentInnings || 1;
+        const resetRunId = payload.runId || payload.match?.runId || '';
+        clearOfflineSnapshot(matchId);
+        if (resetRunId) {
+          runIdRef.current = resetRunId;
+        }
+        lastWicketNotifiedSeqRef.current = 0;
+        ballsRef.current = [];
+        setBalls([]);
+        updateLastSeq(resetSeq, true);
         setMatch((prev) =>
           payload.match
             ? { ...payload.match, lastSeq: resetSeq }
             : prev
             ? {
                 ...prev,
+                runId: resetRunId || prev.runId,
                 status: payload.status || 'live',
                 innings: resetInnings,
                 battingTeam: prev.teams?.home || 'IND',
@@ -303,9 +348,64 @@ export function useMatchSocket(matchId) {
               }
             : null
         );
-        setBalls([]);
-        updateLastSeq(resetSeq, true);
         setLastUpdated(Date.now());
+      } else if (payload.type === 'snapshot') {
+        const mismatch = isRunMismatch(payload.match, [], payload.runId);
+        if (mismatch) {
+          applyRunReset(payload.match, payload.lastSeq ?? 0, payload.runId);
+        } else {
+          if (payload.runId || payload.match?.runId) {
+            runIdRef.current = payload.runId || payload.match.runId;
+          }
+          if (payload.match) {
+            setMatch(payload.match);
+          }
+          if (typeof payload.lastSeq === 'number') {
+            updateLastSeq(payload.lastSeq);
+          }
+        }
+      } else if (payload.type === 'catchup') {
+        const incomingBalls = Array.isArray(payload.balls) ? payload.balls : [];
+        const mismatch = isRunMismatch(payload.match, incomingBalls, payload.runId);
+        if (mismatch) {
+          applyRunReset(payload.match, 0, payload.runId);
+        }
+        if (payload.runId || payload.match?.runId) {
+          runIdRef.current = payload.runId || payload.match.runId;
+        }
+        if (payload.match) {
+          setMatch(payload.match);
+        }
+        if (incomingBalls.length > 0) {
+          setBalls((prev) => mergeBalls(mismatch ? [] : prev, incomingBalls));
+          setLastUpdated(Date.now());
+        }
+        if (typeof payload.lastSeq === 'number') {
+          updateLastSeq(payload.lastSeq, mismatch);
+        }
+      } else if (payload.type === 'ball') {
+        const incomingBalls = payload.ball ? [payload.ball] : [];
+        const mismatch = isRunMismatch(payload.match, incomingBalls, payload.runId);
+        if (mismatch) {
+          applyRunReset(payload.match, 0, payload.runId);
+        }
+        if (payload.runId || payload.match?.runId || payload.ball?.runId) {
+          runIdRef.current = payload.runId || payload.match?.runId || payload.ball.runId;
+        }
+        if (payload.match) {
+          setMatch(payload.match);
+        }
+        if (payload.ball) {
+          setBalls((prev) => mergeBalls(mismatch ? [] : prev, [payload.ball]));
+          updateLastSeq(payload.ball.seq, mismatch);
+          setLastUpdated(Date.now());
+          if (!payload.replayed) {
+            notifyWicketIfEnabled(payload.match, payload.ball);
+          }
+        }
+        if (typeof payload.lastSeq === 'number') {
+          updateLastSeq(payload.lastSeq, mismatch);
+        }
       } else if (payload.type === 'chat_message') {
         if (payload.message) {
           setChatMessages((prev) => mergeChatMessages(prev, [payload.message]));
@@ -376,7 +476,15 @@ export function useMatchSocket(matchId) {
         socket.close();
       }
     };
-  }, [cleanupSocket, clearReconnectTimer, matchId, notifyWicketIfEnabled, updateLastSeq]);
+  }, [
+    applyRunReset,
+    cleanupSocket,
+    clearReconnectTimer,
+    isRunMismatch,
+    matchId,
+    notifyWicketIfEnabled,
+    updateLastSeq,
+  ]);
 
   const reconnectNow = useCallback(() => {
     retryIndexRef.current = 0;
@@ -402,25 +510,48 @@ export function useMatchSocket(matchId) {
           return;
         }
 
+        let matchData = null;
         if (matchRes.ok) {
-          const matchData = await matchRes.json();
-          setMatch(matchData);
-          setIsOfflineSnapshot(false);
-          if (typeof matchData.lastSeq === 'number') {
-            updateLastSeq(matchData.lastSeq);
-          }
+          matchData = await matchRes.json();
         }
 
         if (ballsRes.ok) {
           const ballsData = await ballsRes.json();
           const initialBalls = Array.isArray(ballsData.balls) ? ballsData.balls : [];
-          if (initialBalls.length > 0) {
-            setBalls((prev) => mergeBalls(prev, initialBalls));
-            const maxBallSeq = Math.max(...initialBalls.map((b) => b.seq || 0));
-            updateLastSeq(maxBallSeq);
+          const incomingRunId = ballsData.runId || matchData?.runId || initialBalls[0]?.runId || '';
+          const mismatch = isRunMismatch(matchData, initialBalls, incomingRunId);
+          if (mismatch) {
+            clearOfflineSnapshot(matchId);
           }
-          if (typeof ballsData.lastSeq === 'number') {
-            updateLastSeq(ballsData.lastSeq);
+          if (incomingRunId) {
+            runIdRef.current = incomingRunId;
+          }
+          if (matchData) {
+            setMatch(matchData);
+            setIsOfflineSnapshot(false);
+          }
+          // Initial HTTP hydration from MongoDB is authoritative for the latest window:
+          // replace any stale cached offline snapshot balls rather than merging with them.
+          const freshBalls = mergeBalls([], initialBalls);
+          ballsRef.current = freshBalls;
+          setBalls(freshBalls);
+          const maxBallSeq =
+            initialBalls.length > 0 ? Math.max(...initialBalls.map((b) => b.seq || 0)) : 0;
+          const authoritativeSeq =
+            typeof matchData?.lastSeq === 'number'
+              ? matchData.lastSeq
+              : typeof ballsData.lastSeq === 'number'
+              ? ballsData.lastSeq
+              : maxBallSeq;
+          updateLastSeq(authoritativeSeq, true);
+        } else if (matchData) {
+          if (matchData.runId) {
+            runIdRef.current = matchData.runId;
+          }
+          setMatch(matchData);
+          setIsOfflineSnapshot(false);
+          if (typeof matchData.lastSeq === 'number') {
+            updateLastSeq(matchData.lastSeq, isRunMismatch(matchData, []));
           }
         }
       } catch (err) {
@@ -467,7 +598,7 @@ export function useMatchSocket(matchId) {
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
     };
-  }, [cleanupSocket, clearReconnectTimer, connect, matchId, updateLastSeq]);
+  }, [cleanupSocket, clearReconnectTimer, connect, isRunMismatch, matchId, updateLastSeq]);
 
   const hydrateChatMessages = useCallback((history) => {
     if (!Array.isArray(history) || history.length === 0) {

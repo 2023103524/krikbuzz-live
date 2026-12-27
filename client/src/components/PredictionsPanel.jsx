@@ -1,6 +1,7 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { API_URL } from '../config.js';
 import { useAuth } from '../context/AuthContext.jsx';
+import { LeaderboardPanel } from './LeaderboardPanel.jsx';
 
 const BUCKET_OPTIONS = [
   {
@@ -45,29 +46,6 @@ function StatusPill({ status, pointsAwarded }) {
   );
 }
 
-const LeaderboardRow = memo(function LeaderboardRow({ entry, isSelf }) {
-  return (
-    <li
-      className={`py-2 px-2 rounded-md flex items-center justify-between gap-2 text-xs ${
-        isSelf ? 'bg-emerald-50 font-bold text-[#007358]' : 'text-gray-700'
-      }`}
-    >
-      <div className="flex items-center gap-2.5 min-w-0">
-        <span className="w-5 text-center font-mono text-gray-400 tabular-nums">
-          #{entry.rank}
-        </span>
-        <span className="truncate">
-          {entry.name}
-          {isSelf ? ' (You)' : ''}
-        </span>
-      </div>
-      <span className="font-mono font-bold tabular-nums shrink-0">
-        {entry.points} pts
-      </span>
-    </li>
-  );
-});
-
 export function PredictionsPanel({
   matchId,
   match,
@@ -77,6 +55,7 @@ export function PredictionsPanel({
   onLeaderboardLoaded,
   lastPredictionEvent,
   onOpenAuth,
+  showLeaderboard = true,
 }) {
   const { user, authFetch, refreshUser } = useAuth();
   const userId = user?.id || null;
@@ -84,6 +63,9 @@ export function PredictionsPanel({
   const [predictions, setPredictions] = useState([]);
   const [stats, setStats] = useState({ totalPoints: 0, pendingCount: 0, wonCount: 0, lostCount: 0 });
   const [initialLoading, setInitialLoading] = useState(false);
+  const [predsError, setPredsError] = useState('');
+  const [leaderboardLoading, setLeaderboardLoading] = useState(false);
+  const [leaderboardError, setLeaderboardError] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [feedback, setFeedback] = useState('');
   const [selectedBucket, setSelectedBucket] = useState('');
@@ -123,21 +105,31 @@ export function PredictionsPanel({
     }
     const controller = new AbortController();
     leaderboardAbortRef.current = controller;
+    setLeaderboardLoading(true);
+    setLeaderboardError('');
 
     try {
       const res = await fetch(
         `${API_URL}/api/matches/${encodeURIComponent(matchId)}/leaderboard?limit=10`,
         { signal: controller.signal }
       );
-      if (!res.ok || reqId !== leaderboardSeqRef.current) {
+      if (reqId !== leaderboardSeqRef.current) return;
+      if (!res.ok) {
+        setLeaderboardError('Could not load leaderboard.');
         return;
       }
       const data = await res.json();
       if (reqId === leaderboardSeqRef.current && Array.isArray(data.leaderboard)) {
         onLeaderboardLoaded(data.leaderboard);
       }
-    } catch {
-      // Ignore abort / transient errors
+    } catch (err) {
+      if (err?.name !== 'AbortError' && reqId === leaderboardSeqRef.current) {
+        setLeaderboardError('Network error loading leaderboard.');
+      }
+    } finally {
+      if (reqId === leaderboardSeqRef.current) {
+        setLeaderboardLoading(false);
+      }
     }
   }, [matchId, onLeaderboardLoaded]);
 
@@ -145,6 +137,7 @@ export function PredictionsPanel({
     async ({ silent = false } = {}) => {
       if (!userId) {
         setPredictions([]);
+        setPredsError('');
         setInitialLoading(false);
         return;
       }
@@ -157,13 +150,16 @@ export function PredictionsPanel({
 
       if (!silent) {
         setInitialLoading(true);
+        setPredsError('');
       }
       try {
         const res = await authFetch(
           `/api/matches/${encodeURIComponent(matchId)}/predictions/me`,
           { signal: controller.signal }
         );
-        if (!res.ok || reqId !== predsSeqRef.current) {
+        if (reqId !== predsSeqRef.current) return;
+        if (!res.ok) {
+          if (!silent) setPredsError('Could not load your predictions.');
           return;
         }
         const data = await res.json();
@@ -177,8 +173,10 @@ export function PredictionsPanel({
           wonCount: data.wonCount ?? 0,
           lostCount: data.lostCount ?? 0,
         });
-      } catch {
-        // Ignore abort / transient errors
+      } catch (err) {
+        if (err?.name !== 'AbortError' && reqId === predsSeqRef.current && !silent) {
+          setPredsError('Network error loading predictions.');
+        }
       } finally {
         if (reqId === predsSeqRef.current) {
           setInitialLoading(false);
@@ -364,7 +362,21 @@ export function PredictionsPanel({
             </div>
 
             <div className="min-h-[36px]">
-              {initialLoading && predictions.length === 0 ? (
+              {predsError ? (
+                <div
+                  role="alert"
+                  className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 flex items-center justify-between gap-2"
+                >
+                  <span>{predsError}</span>
+                  <button
+                    type="button"
+                    onClick={() => loadMyPredictions({ silent: false })}
+                    className="rounded bg-white border border-red-200 px-2 py-0.5 font-bold hover:bg-red-100 transition shrink-0"
+                  >
+                    Retry
+                  </button>
+                </div>
+              ) : initialLoading && predictions.length === 0 ? (
                 <p className="text-xs text-gray-400">Loading your predictions...</p>
               ) : predictions.length === 0 ? (
                 <p className="text-xs text-gray-400">
@@ -403,31 +415,15 @@ export function PredictionsPanel({
         )}
       </section>
 
-      <section
-        aria-label="Live Fan Leaderboard"
-        className="rounded-xl border border-gray-200 bg-white p-3.5 sm:p-4 shadow-sm min-h-[120px]"
-      >
-        <div className="flex items-center justify-between mb-2">
-          <h2 className="text-sm font-bold text-gray-900">Live Leaderboard</h2>
-          <span className="text-[11px] text-gray-400">Top 10 Fans</span>
-        </div>
-
-        {leaderboard.length === 0 ? (
-          <p className="text-xs text-gray-500 py-3 text-center">
-            No fan scores yet. Predict an over to climb the board!
-          </p>
-        ) : (
-          <ul className="divide-y divide-gray-100">
-            {leaderboard.map((entry) => (
-              <LeaderboardRow
-                key={entry.id}
-                entry={entry}
-                isSelf={Boolean(userId && entry.id === userId)}
-              />
-            ))}
-          </ul>
-        )}
-      </section>
+      {showLeaderboard && (
+        <LeaderboardPanel
+          leaderboard={leaderboard}
+          userId={userId}
+          isLoading={leaderboardLoading}
+          error={leaderboardError}
+          onRetry={loadLeaderboard}
+        />
+      )}
     </div>
   );
 }

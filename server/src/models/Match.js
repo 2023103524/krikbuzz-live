@@ -1,4 +1,6 @@
+import { randomUUID } from 'node:crypto';
 import mongoose from 'mongoose';
+import { makeRealisticMatchTime } from '../utils/matchTime.js';
 
 const inningsScoreSchema = new mongoose.Schema(
   {
@@ -228,7 +230,7 @@ const matchSchema = new mongoose.Schema(
     },
     startTime: {
       type: Date,
-      default: Date.now,
+      default: () => makeRealisticMatchTime({ dayOffset: 0, istHour: 19, istMinute: 30 }),
     },
     venue: {
       type: String,
@@ -267,6 +269,11 @@ const matchSchema = new mongoose.Schema(
     lastSeq: {
       type: Number,
       default: 0,
+    },
+    runId: {
+      type: String,
+      default: () => randomUUID(),
+      trim: true,
     },
     lastSixBalls: {
       type: [String],

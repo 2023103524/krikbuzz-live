@@ -354,7 +354,7 @@ export default function App() {
   const showCarousel = activeSection === 'home' || activeSection === 'live';
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#E3E6E3] text-gray-900 overflow-x-hidden">
+    <div className="min-h-screen flex flex-col bg-[#E3E6E3] text-gray-900 overflow-x-clip">
       <Navbar
         activeSection={activeSection}
         onSelectSection={(sec) => handleNavigateSection(sec)}

@@ -1,5 +1,6 @@
 import { Ball } from '../models/Ball.js';
 import { Player } from '../models/Player.js';
+import { makeRealisticMatchTime } from '../utils/matchTime.js';
 
 export async function buildAvatarLookup(names = []) {
   const clean = Array.from(new Set(names.filter(Boolean)));
@@ -274,11 +275,20 @@ export async function buildLiveScorecard(match) {
       const innScore = (match.inningsScores || []).find((s) => s.innings === inn.innings);
       const shortName = inn.shortName || inn.team;
       const fullTeam = FULL_TEAM_NAMES[shortName] || inn.team;
+      const dismissedCount = (inn.batting || []).filter(
+        (b) => b.dismissal && String(b.dismissal).toLowerCase() !== 'not out'
+      ).length;
       const total =
-        inn.total ||
-        innScore?.runs ||
-        inn.batting.reduce((sum, b) => sum + (b.runs || 0), 0) + (inn.extras?.total || 0);
-      const wickets = inn.wickets ?? innScore?.wickets ?? 0;
+        inn.total > 0
+          ? inn.total
+          : innScore?.runs ??
+            ((inn.batting || []).reduce((sum, b) => sum + (b.runs || 0), 0) + (inn.extras?.total || 0));
+      const wickets =
+        inn.wickets > 0
+          ? inn.wickets
+          : dismissedCount > 0
+          ? dismissedCount
+          : innScore?.wickets ?? 0;
       const overs =
         inn.overs && inn.overs !== '0.0'
           ? inn.overs
@@ -979,7 +989,9 @@ export async function buildHighlightsForInnings(match, { innings = 1, filter = '
 
 export async function buildFullCommentary(match, { innings = 1 } = {}) {
   const balls = await getBallsForMatchInnings(match, innings);
-  const startDate = new Date(match.startTime || Date.now());
+  const startDate = match.startTime
+    ? new Date(match.startTime)
+    : makeRealisticMatchTime({ dayOffset: 0, istHour: 19, istMinute: 30 });
 
   return {
     matchInfo: {

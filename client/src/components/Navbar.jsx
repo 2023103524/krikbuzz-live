@@ -49,10 +49,65 @@ export function Navbar({
   const [teamsMenuOpen, setTeamsMenuOpen] = useState(false);
   const [newsMenuOpen, setNewsMenuOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [headerVisible, setHeaderVisible] = useState(true);
+  const [isScrolled, setIsScrolled] = useState(false);
+  const [spacerHeight, setSpacerHeight] = useState(84);
   const closeTimerRef = useRef(null);
   const newsCloseTimerRef = useRef(null);
   const teamsDropdownRef = useRef(null);
   const newsDropdownRef = useRef(null);
+  const headerRef = useRef(null);
+  const lastScrollYRef = useRef(0);
+  const menuOpenRef = useRef(false);
+
+  menuOpenRef.current = mobileMenuOpen || teamsMenuOpen || newsMenuOpen;
+
+  useEffect(() => {
+    setHeaderVisible(true);
+  }, [activeSection]);
+
+  useEffect(() => {
+    if (mobileMenuOpen || teamsMenuOpen || newsMenuOpen) {
+      setHeaderVisible(true);
+    }
+  }, [mobileMenuOpen, teamsMenuOpen, newsMenuOpen]);
+
+  useEffect(() => {
+    lastScrollYRef.current = Math.max(0, window.scrollY || 0);
+    function handleScroll() {
+      const currentY = Math.max(0, window.scrollY || 0);
+      const delta = currentY - lastScrollYRef.current;
+      setIsScrolled(currentY > 60);
+
+      if (currentY <= 60 || menuOpenRef.current) {
+        setHeaderVisible(true);
+      } else if (delta > 6) {
+        setHeaderVisible(false);
+      } else if (delta < -8) {
+        setHeaderVisible(true);
+      }
+
+      lastScrollYRef.current = currentY;
+    }
+
+    window.addEventListener('scroll', handleScroll, { passive: true });
+    return () => window.removeEventListener('scroll', handleScroll);
+  }, []);
+
+  useEffect(() => {
+    const el = headerRef.current;
+    if (!el) return;
+    const updateHeight = () => {
+      if (!mobileMenuOpen) {
+        setSpacerHeight(el.offsetHeight || 84);
+      }
+    };
+    updateHeight();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(updateHeight);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [mobileMenuOpen]);
 
   useEffect(() => {
     function handleOutside(event) {
@@ -126,7 +181,13 @@ export function Navbar({
   );
 
   return (
-    <header className="sticky top-0 z-30 shadow-sm">
+    <>
+      <header
+        ref={headerRef}
+        className={`fixed top-0 left-0 right-0 z-50 transition-transform duration-300 ease-in-out ${
+          headerVisible ? 'translate-y-0' : '-translate-y-full'
+        } ${isScrolled && headerVisible ? 'shadow-lg' : 'shadow-sm'}`}
+      >
       {/* Top Cricbuzz Green Brand & Navigation Bar */}
       <div className="bg-[#009270] text-white">
         <div className="max-w-[980px] mx-auto px-2 sm:px-3">
@@ -539,6 +600,8 @@ export function Navbar({
           </select>
         </div>
       </div>
-    </header>
+      </header>
+      <div aria-hidden="true" style={{ height: `${spacerHeight}px` }} />
+    </>
   );
 }

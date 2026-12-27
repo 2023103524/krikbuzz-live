@@ -99,11 +99,20 @@ export function MatchCarousel({
           type="button"
           onClick={() => handleScrollBy(-300)}
           aria-label="Scroll matches left"
-          className="absolute left-1 top-1/2 -translate-y-1/2 z-10 w-8 h-8 rounded-full bg-[#009270] hover:bg-[#007a5e] text-white shadow-md flex items-center justify-center cursor-pointer transition"
+          className="absolute left-1.5 top-1/2 -translate-y-1/2 z-10 w-9 h-9 p-0 rounded-full bg-[#009270] hover:bg-[#007a5e] text-white shadow-md inline-flex items-center justify-center leading-none cursor-pointer transition"
         >
-          <span aria-hidden="true" className="text-sm font-bold leading-none">
-            &lt;
-          </span>
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2.5"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            className="w-4 h-4 shrink-0"
+            aria-hidden="true"
+          >
+            <path d="M15 18l-6-6 6-6" />
+          </svg>
         </button>
       )}
 
@@ -112,11 +121,20 @@ export function MatchCarousel({
           type="button"
           onClick={() => handleScrollBy(300)}
           aria-label="Scroll matches right"
-          className="absolute right-1 top-1/2 -translate-y-1/2 z-10 w-8 h-8 rounded-full bg-[#009270] hover:bg-[#007a5e] text-white shadow-md flex items-center justify-center cursor-pointer transition"
+          className="absolute right-1.5 top-1/2 -translate-y-1/2 z-10 w-9 h-9 p-0 rounded-full bg-[#009270] hover:bg-[#007a5e] text-white shadow-md inline-flex items-center justify-center leading-none cursor-pointer transition"
         >
-          <span aria-hidden="true" className="text-sm font-bold leading-none">
-            &gt;
-          </span>
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2.5"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            className="w-4 h-4 shrink-0"
+            aria-hidden="true"
+          >
+            <path d="M9 18l6-6-6-6" />
+          </svg>
         </button>
       )}
 

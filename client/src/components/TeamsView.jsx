@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { API_URL } from '../config.js';
 import { TeamFlag } from './common/TeamFlag.jsx';
+import { ChevronRightIcon } from './common/ChevronRightIcon.jsx';
 import { LatestNewsSidebar } from './match/LatestNewsSidebar.jsx';
 
 const TEAM_CATEGORIES = ['International', 'Domestic', 'League', 'Women'];
@@ -104,12 +105,7 @@ export function TeamsView({
             )}
           </div>
         </div>
-        <span
-          aria-hidden="true"
-          className="text-gray-400 group-hover:text-[#009270] text-sm font-bold shrink-0"
-        >
-          &gt;
-        </span>
+        <ChevronRightIcon className="w-4 h-4 text-gray-400 group-hover:text-[#009270] shrink-0" />
       </a>
     );
   }
@@ -174,14 +170,9 @@ export function TeamsView({
       ) : activeCategory === 'International' ? (
         <div className="space-y-5">
           {testTeams.length > 0 && (
-            <section className="space-y-2.5">
-              <div className="rounded bg-[#e6f2ef] px-3 py-1.5 text-[11px] font-extrabold uppercase tracking-wider text-gray-700">
-                TEST TEAMS
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                {testTeams.map(renderTeamRow)}
-              </div>
-            </section>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              {testTeams.map(renderTeamRow)}
+            </div>
           )}
 
           {associateTeams.length > 0 && (
@@ -196,11 +187,9 @@ export function TeamsView({
           )}
 
           {otherTeams.length > 0 && (
-            <section className="space-y-2.5">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                {otherTeams.map(renderTeamRow)}
-              </div>
-            </section>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              {otherTeams.map(renderTeamRow)}
+            </div>
           )}
         </div>
       ) : (
