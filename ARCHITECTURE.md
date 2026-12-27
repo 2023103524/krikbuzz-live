@@ -1,80 +1,74 @@
-# Krikbuzz Live — Architecture
+# Krikbuzz Live — Architecture & Design Decisions
 
-## System Architecture Diagram
+## 1. System Architecture Diagram
 
 ```mermaid
 flowchart LR
-    subgraph Client ["React + Vite Client (Vercel)"]
-        UI["Mobile-First UI<br/>(Scoreboard, Feed, Predictions, Chat, Ask AI)"]
-        Hook["useMatchSocket Hook<br/>(Backoff Reconnect + lastSeq Catch-up)"]
-    end
+    U["React 18 + Vite Client (Vercel)<br/>Live Match Centre · Portal · Forecast · Chat · Ask AI"]
+    API["Node.js + Express HTTP API + WebSocket Hub (Render)<br/>/api/* REST · /ws?matchId=demo&since=seq"]
+    SIM["Ball Simulator Engine<br/>3s tick · T20/ODI/TEST · auto reset"]
+    EVAL["Prediction Evaluator & Chat Moderator"]
+    LLM["NVIDIA NIM (Nemotron) / Gemini Flash-Lite<br/>Grounded Q&A · Key-Moment Commentary"]
+    DB[("MongoDB Atlas<br/>Matches · Balls · Users · OverPredictions<br/>ChatMessages · Players · Portal Content")]
 
-    subgraph Server ["Node.js + Express Server (Render / Railway)"]
-        API["REST API<br/>(Auth, Matches, Predictions, Leaderboard, Chat, Ask)"]
-        WS["WebSocket Hub (/ws)<br/>(Room Fan-out + Heartbeat)"]
-        Sim["Ball Simulator Worker<br/>(3s Loop for matchId: 'demo')"]
-        Eval["Prediction Evaluator<br/>(Server-Side Scoring)"]
-        LLM["LLM Service<br/>(Commentary, RAG Q&A, Moderation)"]
-        Bus["matchEvents Emitter"]
-    end
-
-    DB[("MongoDB Atlas<br/>(Users, Matches, Balls, Predictions, ChatMessages)")]
-    AI["External LLM API<br/>(Gemini / Groq)"]
-
-    UI <-->|"HTTPS REST + JWT"| API
-    UI <--> Hook
-    Hook <-->|"WSS JSON Events"| WS
-    Sim -->|"Save Ball + seq"| DB
-    Sim -->|"emit('ball')"| Bus
-    Bus --> WS
-    Bus --> Eval
-    Eval -->|"Update Points"| DB
-    API <--> DB
-    WS -->|"Catch-up: seq > lastSeq"| DB
-    LLM <-->|"Timeout-guarded Fetch"| AI
-    Sim -.->|"Key Balls Only"| LLM
-    API <-->|"Ask / Moderate"| LLM
+    U -- "HTTPS REST (JWT + JSON)" --> API
+    U <-- "WSS /ws (ball, match_reset, chat_message, prediction_settled)" --> API
+    SIM -- "Persists Ball (seq, runId) & Match" --> DB
+    SIM -- "Emits matchEvents (ball, match_reset)" --> API
+    SIM -- "Triggers over settlement" --> EVAL
+    API -- "Queries & writes" --> DB
+    EVAL -- "Atomic points & status update" --> DB
+    API -- "Compact LIVE_MATCH_STATS (~200-350 tokens)" --> LLM
+    SIM -- "Key moments (4, 6, W, over end)" --> LLM
 ```
 
-## Data Model
+---
 
-All collections use Mongoose timestamps (`createdAt`, `updatedAt`) and targeted indexes:
+## 2. Data Model (MongoDB / Mongoose)
 
-1. **`User`** (`users`)
-   - `name`, `email` (unique, lowercase), `passwordHash` (`select: false` + stripped in `toJSON`), `points` (default `0`), `role` (`'user' | 'admin'`).
-   - **Index:** `{ points: -1 }` for fast Top-N leaderboard queries.
+### Core Real-Time Collections
+1. **`Match` (`server/src/models/Match.js`)**
+   - `matchId` (unique), `title`, `series`, `category` (`International | League | Domestic | Women`), `teams` (`home`, `away`), `format` (`T20 | ODI | TEST`), `oversLimit`, `totalInnings`, `status` (`upcoming | live | innings_break | completed`), `innings`, `battingTeam`
+   - Live state: `score` (`runs`, `wickets`, `overs`, `balls`), `creaseState` (`battingOrder`, `strikerIdx`, `nonStrikerIdx`, `nextBatterIdx`, `dismissedIndices`), `target`, `resultSummary`, `lastSeq`, `runId` (UUID per simulation cycle), `lastSixBalls`
+   - Rich detail fields: `toss`, `preview`, `captainQuotes`, `playerOfTheMatch`, `viewCount`, `startTime`, `venue`, `inningsScores`, `inningsSummaries`, `squads`, `scorecard`
+   - Index: `{ status: 1, format: 1, startTime: 1 }`
 
-2. **`Match`** (`matches`)
-   - `matchId` (unique, e.g. `'demo'`), `title`, `teams` (`home`, `away`), `status` (`'live' | 'innings_break' | 'completed'`), `innings`, `battingTeam`, `score` (`runs`, `wickets`, `overs`, `balls`), `lastSeq`, `lastSixBalls`.
+2. **`Ball` (`server/src/models/Ball.js`)**
+   - `matchId`, `runId`, `seq`, `innings`, `over`, `ballInOver`, `outcome` (`0`, `1`, `2`, `3`, `4`, `6`, `W`, `WD`, `NB`), `runs`, `extras`, `isLegal`, `isWicket`, `highlightTag`, `batter`, `bowler`, `totalRuns`, `totalWickets`, `batterRuns`, `batterBalls`, `bowlerFigures`, `dismissalText`, `commentary`, `aiNote`, `isHighlight`
+   - Indexes: `{ matchId: 1, seq: 1 }` (unique), `{ matchId: 1, createdAt: -1 }`
 
-3. **`Ball`** (`balls`)
-   - `matchId`, `seq`, `innings`, `over`, `ballInOver`, `outcome`, `runs`, `extras`, `isWicket`, `batter`, `bowler`, `commentary`.
-   - **Compound Unique Index:** `{ matchId: 1, seq: 1 }` guarantees strict delivery ordering and `O(log n)` catch-up queries (`seq > lastSeq`).
+3. **`User` (`server/src/models/User.js`)**
+   - `name`, `email` (unique, lowercase), `passwordHash` (`select: false`, stripped in `toJSON`), `points` (default `0`), `role` (`fan | user | admin`, default `fan`)
+   - Index: `{ points: -1 }` (fast leaderboard ranking)
 
-4. **`Prediction`** (`predictions`)
-   - `matchId`, `userId`, `targetSeq`, `predictedOutcome` (`'dot' | 'runs' | 'boundary' | 'wicket'`), `status` (`'pending' | 'won' | 'lost'`), `pointsAwarded`.
-   - **Compound Unique Index:** `{ matchId: 1, userId: 1, targetSeq: 1 }` enforces one prediction per user per upcoming ball at the database level (`409 Conflict` on duplicate).
-   - **Compound Index:** `{ matchId: 1, targetSeq: 1, status: 1 }` speeds up per-ball settlement.
+4. **`OverPrediction` (`server/src/models/OverPrediction.js`)**
+   - `matchId`, `userId` (`ObjectId` ref `User`), `innings`, `over`, `bucket` (`0-5 | 6-10 | 11+`), `actualRuns`, `actualBucket`, `status` (`pending | won | lost`), `pointsAwarded`
+   - Indexes: `{ matchId: 1, userId: 1, innings: 1, over: 1 }` (unique — prevents duplicate over predictions), `{ matchId: 1, innings: 1, over: 1, status: 1 }` (fast batch settlement)
 
-5. **`ChatMessage`** (`chatmessages`)
-   - `matchId`, `userId`, `userName` (denormalized to avoid joins on chat reads), `message` (max 300 chars), `flagged`, `moderationReason`.
-   - **Index:** `{ matchId: 1, createdAt: -1 }` for fast recent chat history reads.
+5. **`ChatMessage` (`server/src/models/ChatMessage.js`)**
+   - `matchId`, `userId`, `userName`, `message` (max 300 chars), `flagged`, `moderationReason`
+   - Index: `{ matchId: 1, createdAt: -1 }`
 
-## Key Design Decisions & Trade-offs
+### Portal & Stats Collections
+- **`Player` (`server/src/models/Player.js`)**: `playerId` (unique), bio, `role`, batting/bowling career tables across `TEST`/`ODI`/`T20`, and `recentMatches`.
+- **`NewsArticle` (`server/src/models/NewsArticle.js`)**, **`VideoItem` (`server/src/models/VideoItem.js`)**, **`RankingEntry` (`server/src/models/RankingEntry.js`)**, and **Series metadata** (`server/src/models/Series` / portal data): store all 11 news categories, YouTube video embeds, ICC rankings, bilateral vs league/tournament flags (controlling `SCHEDULE` vs `POINTS TABLE`), and completed/upcoming fixtures.
 
-- **Monotonic `lastSeq` & Catch-up Protocol vs. Stateless Polling:**
-  - `Ball` documents receive a strictly incrementing `seq` per match (even across `demo` match loop resets, while pruning deliveries older than the latest 300).
-  - On WebSocket reconnect, `useMatchSocket` sends its stored `lastSeq` in `subscribe`, allowing `wsHub` to return only missed deliveries (`catchup`) and deduplicate client-side by `seq`.
-  - *Trade-off:* Assumes single-writer ball simulation per match (`isTicking` lock on one Node instance); scaling to multiple API replicas would swap the in-process `matchEvents` `EventEmitter` for Redis Pub/Sub.
+---
 
-- **Server-Authoritative Predictions:**
-  - `POST /api/predictions` ignores any client-supplied sequence number and always binds `targetSeq = match.lastSeq + 1` on the server, paired with the MongoDB unique index `{ matchId, userId, targetSeq }`.
-  - *Trade-off:* A user submitting right as a ball tick lands predicts `seq + 1` cleanly without race-condition double-dipping.
+## 3. Key Architectural Trade-Offs
 
-- **Async Key-Moment AI Enrichment & Timeout Isolation:**
-  - Every `tick()` broadcasts the ball immediately with deterministic fallback commentary so the 3-second simulator cadence never stalls behind an external LLM call.
-  - Only key events (`4`, `6`, `W`, or `ballInOver === 6`) trigger an asynchronous `generateCommentary` call guarded by `AbortController` (`AI_TIMEOUT_MS=6000`), pushing a `commentary_update` patch if the LLM responds.
-  - Chat moderation runs a synchronous local pre-check first, then calls the LLM in strict JSON mode and fails open to the local pre-check on timeout or malformed JSON so chat availability is preserved.
+1. **Compact `LIVE_MATCH_STATS` Snapshot vs. Streaming Raw Balls to the LLM**
+   - *Choice:* Before calling **NVIDIA NIM (`Nemotron`)** or **Gemini**, `buildCompactLiveMatchStats()` (`server/src/services/aiService.js`) aggregates MongoDB `Ball` documents into a compact JSON snapshot (score, CRR, last-3-over run rate, projections, active batters' last-12-ball form, bowlers' figures, fall of wickets, and the last 8–10 commentary lines).
+   - *Trade-off:* Keeps prompt size bounded (~200–350 tokens per Q&A request), lowers latency/cost, and stops LLM hallucinations over raw ball lists, at the expense of not passing every single historical delivery verbatim.
 
-- **Grounded Match Q&A ("Ask the Match"):**
-  - `POST /api/ask` injects only the live `Match` snapshot and last `20` `Ball` documents from MongoDB, instructing the model to decline out-of-scope queries and falling back to deterministic MongoDB summarization when `LLM_API_KEY` is absent or unavailable.
+2. **Ordered `seq` + `runId` Replay & Clean Loop Resets vs. Unbounded Ball Growth**
+   - *Choice:* Each delivery increments a per-match monotonic `seq` under a unique `{ matchId: 1, seq: 1 }` index, while each `demo` simulation cycle carries a `runId`. Clients subscribe via `/ws?matchId=demo&since=<seq>` so missed balls are replayed in order before live pushes resume. On match completion (or boot reset), old `demo` `Ball` docs are deleted and `match_reset` clears client feeds cleanly.
+   - *Trade-off:* Keeps MongoDB Atlas storage flat across continuous 24/7 `demo` loops instead of retaining unbounded historical simulated deliveries; cross-cycle `seq` restarts cleanly at `1` paired with `match_reset` and `runId`.
+
+3. **Deterministic Fallback Intent Router & Commentary Validator Alongside External LLMs**
+   - *Choice:* `POST /api/matches/:matchId/ask` pairs the LLM with a specificity-ordered deterministic intent router (checking `Player of the Match` / MVP impact scoring and named player stats before broader run-rate or win-probability queries). Separately, `validateLLMCommentaryAgainstBall()` rejects any LLM commentary claiming the wrong wicket ordinal, false zero/duck dismissal, or contradicting `dismissalText`.
+   - *Trade-off:* Slightly more deterministic template logic to maintain in Node.js, but guarantees instant accurate responses and zero broken UI even when `NVIDIA_API_KEY` is omitted, rate-limited, or times out (`AI_TIMEOUT_MS=6000`).
+
+4. **Single-Process Express + `ws` Hub vs. Separate Socket Microservice**
+   - *Choice:* `WebSocketServer` attaches to the same HTTP server (`path: '/ws'`) with 30s ping/pong heartbeats and in-memory room sets, decoupled from `ballSimulator.js` via `matchEvents`.
+   - *Trade-off:* Zero extra deployment cost on Render and instant local startup, while keeping a clean `EventEmitter` seam (`REDIS_URL` placeholder ready) if horizontal multi-instance scaling via Redis Pub/Sub is added later.

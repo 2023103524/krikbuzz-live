@@ -1,134 +1,107 @@
 # Krikbuzz Live
 
-Real-time, mobile-first cricket match centre featuring an always-live `demo` match, sub-second WebSocket updates with sequence-based catch-up (`lastSeq`), server-authoritative ball-by-ball predictions with a live leaderboard, AI-moderated fan chat, and grounded match commentary & Q&A.
+Real-time cricket match centre and portal featuring an always-live simulated `demo` match (with T20, ODI, and Test format switching), sub-second WebSocket delivery with `seq` + `runId` reconnect replay, server-authoritative over predictions and leaderboard scoring, AI-moderated fan chat, full Cricbuzz-style scorecards and interactive graphs, player profiles, series/team hubs, news, videos, rankings, and AI match Q&A grounded in MongoDB deliveries.
 
-## Live Demo Links
+- **Live Web App (Vercel):** https://krikbuzz-live-ten-peach.vercel.app
+- **Source Repository:** https://github.com/2023103524/krikbuzz-live
 
-- **Frontend (Vercel):** `https://<your-app>.vercel.app`
-- **Backend API Health Check (Render/Railway):** `https://<your-api>.onrender.com/health`
-- **WebSocket Endpoint:** `wss://<your-api>.onrender.com/ws`
+---
 
-> Update the URLs above with your deployed Vercel and Render/Railway domains prior to final submission.
-
-## Tech Stack
-
-- **Frontend:** React 18, Vite 5, Tailwind CSS, native `WebSocket` client (`useMatchSocket`)
-- **Backend:** Node.js (ES Modules), Express, `ws` WebSocketServer, `EventEmitter` (`matchEvents`)
-- **Database:** MongoDB / MongoDB Atlas via Mongoose (`User`, `Match`, `Ball`, `Prediction`, `ChatMessage`)
-- **Authentication:** Stateless JWT (`jsonwebtoken`) + `bcryptjs` password hashing
-- **AI / LLM:** Provider-agnostic native `fetch` integration (`Gemini` default or `Groq`) with `AbortController` timeouts and deterministic fallbacks
-
-## Test Login Credentials
-
-You can register a fresh fan account directly from the **Sign In → Register** modal in the app (or via `POST /api/auth/register`).
-
-For multi-user testing (predictions, leaderboard updates, and two-way chat), register or use two test accounts after deploying:
-
-| Role | Name | Email | Password |
-| :--- | :--- | :--- | :--- |
-| Fan A | `Demo Fan 1` | `fan1@krikbuzz.dev` | `Cricket123!` |
-| Fan B | `Demo Fan 2` | `fan2@krikbuzz.dev` | `Cricket123!` |
-
-```bash
-# Optional quick registration via curl
-curl -X POST http://localhost:5000/api/auth/register \
-  -H "Content-Type: application/json" \
-  -d '{"name":"Demo Fan 1","email":"fan1@krikbuzz.dev","password":"Cricket123!"}'
-```
-
-## Local Setup Guide
+## 1. Setup Instructions (Local Development)
 
 ### Prerequisites
-- Node.js 18+ (for `--watch` and native `fetch`)
-- npm
-- MongoDB (local `mongod` or MongoDB Atlas URI)
+- Node.js `>= 18`
+- MongoDB (local instance or MongoDB Atlas cluster)
 
-### 1. Clone & Configure Environment Variables
-
-```bash
-cp server/.env.example server/.env
-cp client/.env.example client/.env
-```
-
-Edit `server/.env` with your MongoDB URI, a strong `JWT_SECRET`, and (optionally) your `LLM_API_KEY` (`gemini` or `groq`). If `LLM_API_KEY` is left as the placeholder, the server automatically uses deterministic fallbacks for commentary, Q&A, and moderation.
-
-### 2. Install Dependencies
-
-```bash
-cd server && npm install
-cd ../client && npm install
-```
-
-### 3. Run Both Servers Locally
-
-Terminal 1 — Backend API + WebSocket server (`http://localhost:5000`):
+### Backend (`/server`)
 ```bash
 cd server
+npm install
+cp .env.example .env
+# Edit server/.env and fill in MONGODB_URI, JWT_SECRET, and optional NVIDIA_API_KEY / GEMINI_API_KEY
 npm run dev
 ```
+The API and WebSocket hub run together on `http://localhost:5000` (health check at `GET /health` and `GET /api/health`).
 
-Terminal 2 — Frontend Vite dev server (`http://localhost:5173`):
+### Frontend (`/client`)
 ```bash
 cd client
+npm install
+cp .env.example .env
+# Default client/.env points VITE_API_URL=http://localhost:5000 and VITE_WS_URL=ws://localhost:5000
 npm run dev
 ```
+Open `http://localhost:5173` in your browser.
 
-Open `http://localhost:5173` in two browser windows (normal + incognito) to verify live scoreboard ticks, reconnect catch-up, predictions/leaderboard, fan chat moderation, and Ask AI.
+---
 
-### Production Deployment Notes
+## 2. Environment Variables Reference
 
-- **Backend (Render / Railway):**
-  - Root directory: `server`
-  - Build command: `npm install`
-  - Start command: `npm start`
-  - Set `CLIENT_URL` to comma-separated origins if needed (e.g., `https://<your-app>.vercel.app,http://localhost:5173`), `MONGODB_URI`, `JWT_SECRET`, `LLM_PROVIDER`, `LLM_MODEL`, `LLM_API_KEY`, `AI_TIMEOUT_MS=6000`, `BALL_INTERVAL_MS=3000`.
-- **Frontend (Vercel):**
-  - Root directory: `client`
-  - Build command: `npm run build`, Output directory: `dist`
-  - Includes [client/vercel.json](client/vercel.json) SPA rewrite rule.
-  - Set `VITE_API_URL=https://<your-api>.onrender.com` and `VITE_WS_URL=wss://<your-api>.onrender.com`.
+All secrets live in gitignored `.env` files (`server/.env` and `client/.env`). Never commit real keys; use the `.env.example` templates:
 
-## Feature Status Checklist
+- **`server/.env.example`:**
+  - `PORT` (`5000`) — HTTP & WebSocket server port
+  - `CLIENT_URL` (`http://localhost:5173`) — comma-separated allowed CORS origins (add your Vercel production URL in production)
+  - `MONGODB_URI` — MongoDB connection string
+  - `JWT_SECRET` — long random signing secret for Bearer JWTs
+  - `LLM_PROVIDER` (`nemotron` by default in `.env.example`; supports `nemotron`, `gemini`, or `groq`)
+  - `NVIDIA_API_KEY`, `NVIDIA_BASE_URL` (`https://integrate.api.nvidia.com/v1`), `NVIDIA_MODEL` (defaults in code to `nvidia/llama-3.1-nemotron-70b-instruct` if unset)
+  - `GEMINI_API_KEY`, `GEMINI_MODEL` (optional Gemini Flash-Lite fallback/toggle; defaults in code to `gemini-3.5-flash-lite`)
+  - `AI_TIMEOUT_MS` (`6000`), `BALL_INTERVAL_MS` (`3000`), `REDIS_URL` (optional)
+- **`client/.env.example`:**
+  - `VITE_API_URL` (`http://localhost:5000` locally; Render backend URL in Vercel)
+  - `VITE_WS_URL` (`ws://localhost:5000` locally; `wss://...` Render WebSocket URL in Vercel)
 
-| Feature | Implementation Summary | Status |
+---
+
+## 3. Test Logins & Authentication
+
+No hardcoded personal credentials are seeded into the repository. Any reviewer can test authentication in seconds:
+
+- **UI Flow:** Click **Sign Up** (top-right header) with any name, email, and password to create a `fan` account immediately, or **Sign In** with an existing account. Authenticated users see their name and role badge (`fan` / `admin`) in the header.
+- **API Endpoints:**
+  - `POST /api/auth/signup` (and `POST /api/auth/register`) with `{ "name": "...", "email": "...", "password": "..." }` → returns `{ token, user }` (`role: "fan"`).
+  - `POST /api/auth/login` with `{ "email": "...", "password": "..." }` → returns `{ token, user }`.
+  - `GET /api/auth/me` (Bearer token) → returns the authenticated user profile.
+- **RBAC:** Protected prediction and chat endpoints reject missing/invalid tokens with `401`. `POST /api/matches/:matchId/simulate` is strictly server-enforced for `admin` only (`403 Forbidden` for `fan` users).
+
+---
+
+## 4. Feature Status
+
+- [x] **Monorepo & Health Checks:** Express + Vite setup with `GET /health` and `GET /api/health`
+- [x] **MongoDB Persistence & Indexing:** Mongoose schemas (`Match`, `Ball`, `User`, `OverPrediction`, `ChatMessage`, `Player`, `NewsArticle`, `VideoItem`, `RankingEntry`) with compound unique indexes
+- [x] **Always-Live Ball Simulator:** `demo` match simulating deliveries every 3s across `T20`, `ODI`, and `TEST` formats, with automatic post-completion cleanup & reset (`runId` + `match_reset`)
+- [x] **Real-Time WebSocket Hub:** `/ws?matchId=demo&since=<seq>` room fan-out, heartbeat ping/pong, and ordered missed-ball catch-up replay before live streaming
+- [x] **Server-Authoritative Over Predictions & Leaderboard:** Next-over bucket predictions (`0-5`, `6-10`, `11+`), server lock enforcement, automatic settlement on over completion, and live `Leaderboard`
+- [x] **AI-Moderated Fan Chat:** Real-time WebSocket chat (`POST /api/matches/:matchId/chat`, `GET /api/chat/:matchId`) with toxicity/spam guardrails
+- [x] **Ask the Match AI & Key-Moment Commentary:** Compact `LIVE_MATCH_STATS` snapshot grounded strictly in MongoDB deliveries, commentary guardrails against hallucinated wicket ordinals/ducks/dismissal modes, and deterministic intent router fallback
+- [x] **Full Cricbuzz Portal & Match Centre:** Match carousel (`SCHEDULE` on bilateral series, `POINTS TABLE` on leagues/tournaments), full scorecards, overs, interactive graphs, highlights, squads, clickable player profiles, news (11 categories), featured/match videos, ICC rankings, schedule, and local match reminders
+- [x] **Responsive Mobile & Desktop UI:** Mobile drawer navigation, horizontal snap carousels, and persistent footer
+
+---
+
+## 5. Key API & WebSocket Endpoints
+
+| Surface | Endpoint | Purpose |
 | :--- | :--- | :--- |
-| Live Scoreboard | Sticky mobile-first header & scoreboard with score, overs, CRR, last 6 balls, `seq` sync | Complete |
-| Ball-by-Ball Feed | Reverse-chronological delivery feed with outcome badges, commentary, and reset dividers | Complete |
-| Ball Simulator (`<=3s` loop) | Always-live T5 `demo` match worker (`BALL_INTERVAL_MS=3000`), innings transitions, loop reset | Complete |
-| WebSocket Hub + Catch-up | `/ws` room fan-out, 30s heartbeat, exponential backoff reconnect, `seq > lastSeq` catch-up | Complete |
-| Auth (JWT) | Register/login/me with `bcryptjs`, 7d JWT, `requireAuth` middleware, `AuthModal` | Complete |
-| Predictions & Leaderboard | Server-derived `targetSeq`, duplicate `409` guard, auto-scoring, live Top 10 leaderboard | Complete |
-| Fan Chat + AI Moderation | Persistent match chat, `<1s` WS broadcast, local + LLM moderation (`422` + `flagged: true`) | Complete |
-| AI Commentary | Async key-moment enrichment (`4`, `6`, `W`, over-end) via `commentary_update` | Complete |
-| Ask the Match RAG | `POST /api/ask` grounded strictly in `Match` + last 20 `Ball` docs with fallback mode | Complete |
+| Health | `GET /health`, `GET /api/health` | Service status check |
+| Auth | `POST /api/auth/signup`, `POST /api/auth/login`, `GET /api/auth/me` | JWT authentication & role check |
+| Live & Portal Matches | `GET /api/matches`, `GET /api/matches/:matchId`, `POST /api/matches/demo/format` | Match list, detail, and `demo` format switch |
+| Ball Feed & Detail Tabs | `GET /api/matches/:matchId/balls?since=<seq>`, `/live-summary`, `/scorecard`, `/overs`, `/graphs`, `/highlights`, `/commentary`, `/squads` | Sequenced deliveries & match detail tabs |
+| Predictions & Leaderboard | `POST /api/matches/:matchId/predictions`, `GET /api/matches/:matchId/predictions/me`, `GET /api/matches/:matchId/leaderboard` | Over bucket predictions & top fan scores |
+| Chat & Ask AI | `GET /api/chat/:matchId`, `POST /api/matches/:matchId/chat`, `POST /api/matches/:matchId/ask` | Moderated fan chat & grounded match Q&A |
+| Admin Control | `POST /api/matches/:matchId/simulate`, `POST /api/matches/:matchId/reset` | Server-enforced `admin` step/reset controls |
+| Portal & Players | `GET /api/portal/news`, `/videos`, `/rankings`, `/series`, `/teams`, `GET /api/players/:playerId` | News, videos, rankings, series, teams, player stats |
+| WebSocket | `WS /ws?matchId=demo&since=<seq>` | Real-time `ball`, `match_reset`, `prediction_settled`, `chat_message` fan-out & replay |
 
-## API Endpoints & WebSocket Protocol
+---
 
-### REST API
+## 6. AI Usage Log
 
-| Method & Path | Auth | Purpose |
-| :--- | :--- | :--- |
-| `GET /health` | Public | Server status, MongoDB connection state (`dbState`), timestamp |
-| `GET /api/ws/stats` | Public | Connected WebSocket client count and active room sizes |
-| `POST /api/auth/register` | Public | Register a new fan account and issue 7d JWT |
-| `POST /api/auth/login` | Public | Authenticate user and issue 7d JWT |
-| `GET /api/auth/me` | Bearer JWT | Return current authenticated user profile |
-| `GET /api/matches` | Public | List available matches |
-| `GET /api/matches/:matchId` | Public | Fetch live match state |
-| `GET /api/matches/:matchId/balls` | Public | Fetch latest deliveries (`limit`) or missed deliveries (`afterSeq`) |
-| `POST /api/predictions` | Bearer JWT | Lock in prediction (`dot`, `runs`, `boundary`, `wicket`) for `lastSeq + 1` |
-| `GET /api/predictions/me` | Bearer JWT | Fetch user's recent 20 predictions and W/L/pending stats |
-| `GET /api/leaderboard` | Public | Fetch top ranked fans sorted by points |
-| `GET /api/chat/:matchId` | Public | Fetch recent non-flagged chat history |
-| `POST /api/chat/:matchId` | Bearer JWT | Moderate, save, and broadcast a fan chat message (or `422` if blocked) |
-| `POST /api/ask` | Public | Answer a question grounded strictly in live match + last 20 balls |
-
-### WebSocket (`/ws`) Messages
-
-- **Client → Server:** `subscribe` (`{ matchId, lastSeq }`), `ping`
-- **Server → Client:** `subscribed`, `snapshot`, `catchup`, `ball`, `match_reset`, `commentary_update`, `prediction_result`, `leaderboard_update`, `chat_message`, `pong`, `error`
-
-## AI Usage Log
-
-- **Tools Used:** Google Antigravity / Gemini assistant used across project setup, boilerplate generation (Express routes, Mongoose schemas, Tailwind components), and verification script authoring.
-- **Human Review & Verification:** Every file, schema index, WebSocket lifecycle handler, prediction evaluation rule, and LLM timeout/fallback guard was reviewed line-by-line and verified via automated integration tests (`npm run build`, REST/WebSocket end-to-end tests against MongoDB, and mocked LLM timeout/malformed-JSON checks).
+- **LLM Runtime Provider in App:** **NVIDIA Nemotron** via OpenAI-compatible **NVIDIA NIM** (`https://integrate.api.nvidia.com/v1`, configured via `LLM_PROVIDER=nemotron`, `NVIDIA_API_KEY`, `NVIDIA_MODEL`), with optional **Gemini Flash-Lite** (`LLM_PROVIDER=gemini`) toggle and full deterministic fallback when no API key is configured or requests time out (`AI_TIMEOUT_MS=6000`).
+- **AI Features Built:**
+  1. **Grounded Ask the Match AI (`POST /api/matches/:matchId/ask`):** Summarizes MongoDB deliveries into a compact `LIVE_MATCH_STATS` payload (score, recent 3-over vs overall run rate, projections, active batters/bowlers, fall of wickets, last 12-ball form, and recent commentary digest) and routes specific intents (Player of the Match/MVP impact scoring, player lookup, win probability, run-rate/target queries) reliably.
+  2. **Key-Moment Broadcast Commentary & Validation:** Generates short commentary for key moments (`4`, `6`, `W`, end of over) and runs `validateLLMCommentaryAgainstBall()` to reject contradictory wicket ordinals, false "duck" claims, or mismatched dismissal descriptions before display.
+  3. **Chat Moderation:** Screens chat payloads for abuse/spam before broadcasting over WebSockets.
+- **Development Workflow:** Used AI coding assistance iteratively across architecture scaffolding, MongoDB schema & scorecard consistency audits, WebSocket `seq` + `runId` reconnect handling, Cricbuzz-style UI polish, contract test verification (`node --test tests/contract.test.js`), and pre-submission security/documentation checks.
